@@ -1,0 +1,25 @@
+# Используем официальный образ Go (версия 1.22+ рекомендуема)
+FROM golang:1.26-alpine
+
+# Устанавливаем необходимые пакеты для сборки и работы Air
+# gcc и musl-dev нужны, если в будущем появятся CGO-зависимости
+RUN apk add --no-cache git build-base
+
+# Устанавливаем Air для hot-reload
+RUN go install github.com/air-verse/air@latest
+
+# Задаем рабочую директорию внутри контейнера
+WORKDIR /app
+
+# Копируем go.mod и go.sum в первую очередь, чтобы кэшировать загрузку зависимостей
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Мы НЕ копируем весь код через COPY,
+# потому что код будет проброшен через volume в docker-compose!
+
+# Открываем порт для Gin
+EXPOSE 8080
+
+# При старте контейнера запускаем Air
+CMD ["air", "-c", ".air.toml"]

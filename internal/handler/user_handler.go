@@ -1,0 +1,57 @@
+package handler
+
+import (
+	"net/http"
+	"padel-core-service/internal/models"
+	"padel-core-service/internal/service"
+
+	"github.com/gin-gonic/gin"
+)
+
+type UserHandler struct {
+	service service.UserService
+}
+
+func NewUserHandler(s service.UserService) *UserHandler {
+	return &UserHandler{service: s}
+}
+
+func (h *UserHandler) Register(c *gin.Context) {
+	var req models.CreateUserDTO
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "details": err.Error()})
+		return
+	}
+
+	// Теперь authData содержит и пользователя, и токен
+	authData, err := h.service.RegisterUser(c.Request.Context(), req)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create user"})
+		return
+	}
+
+	c.JSON(http.StatusCreated, authData)
+}
+
+func (h *UserHandler) Login(c *gin.Context) {
+	var req models.LoginDTO
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "details": err.Error()})
+		return
+	}
+
+	authData, err := h.service.LoginUser(c.Request.Context(), req)
+	if err != nil {
+		// Для безопасности при неверном пароле отдаем 401 Unauthorized
+		if err.Error() == "invalid email or password" {
+			c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		return
+	}
+
+	c.JSON(http.StatusOK, authData)
+}

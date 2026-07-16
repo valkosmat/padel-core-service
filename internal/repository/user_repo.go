@@ -1,0 +1,63 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"padel-core-service/internal/models"
+)
+
+// Интерфейс позволяет легко написать Mock для тестов сервиса
+type UserRepository interface {
+	Create(ctx context.Context, user *models.User) error
+	FindByEmail(ctx context.Context, email string) (*models.User, error)
+}
+
+type userRepo struct {
+	db *sql.DB
+}
+
+func NewUserRepository(db *sql.DB) UserRepository {
+	return &userRepo{db: db}
+}
+
+func (r *userRepo) Create(ctx context.Context, user *models.User) error {
+	query := `
+		INSERT INTO users (email, password_hash, role, first_name, last_name) 
+		VALUES ($1, $2, $3, $4, $5) 
+		RETURNING id, created_at, updated_at
+	`
+
+	// Используем QueryRowContext для поддержки таймаутов от API
+	err := r.db.QueryRowContext(ctx, query,
+		user.Email,
+		user.PasswordHash,
+		user.Role,
+		user.FirstName,
+		user.LastName,
+	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+
+	return err
+}
+
+func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User, error) {
+	query := `
+		SELECT id, email, password_hash, role, first_name, last_name, created_at, updated_at 
+		FROM users 
+		WHERE email = $1
+	`
+	user := &models.User{}
+	err := r.db.QueryRowContext(ctx, query, email).Scan(
+		&user.ID,
+		&user.Email,
+		&user.PasswordHash,
+		&user.Role,
+		&user.FirstName,
+		&user.LastName,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err // Если пользователь не найден, вернет sql.ErrNoRows
+	}
+	return user, nil
+}

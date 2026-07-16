@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  # Наш Core Service
+  core-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports:
+      - "8080:8080"
+    volumes:
+      # Магия Live Reload: пробрасываем текущую папку с кодом (из WSL2) в контейнер
+      - .:/app
+    environment:
+      # Подключаемся к базе по имени сервиса (postgres-db) в сети Docker
+      - DATABASE_URL=postgres://padel_user:padel_password@postgres-db:5432/padel_db?sslmode=disable
+    depends_on:
+      postgres-db:
+        condition: service_healthy # Ждем, пока Postgres не будет готов принимать запросы
+
+  # База данных PostgreSQL
+  postgres-db:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432" # Пробрасываем наружу, чтобы вы могли подключиться через DataGrip/DBeaver
+    environment:
+      - POSTGRES_USER=padel_user
+      - POSTGRES_PASSWORD=padel_password
+      - POSTGRES_DB=padel_db
+    volumes:
+      # Сохраняем данные БД на жестком диске (в WSL2), чтобы они не удалились при остановке
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Проверяем, запустилась ли БД, прежде чем стартовать Go-сервис
+      test: ["CMD-SHELL", "pg_isready -U padel_user -d padel_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  # Объявляем именованный том для персистентности данных Postgres
+  postgres-data:
