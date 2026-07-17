@@ -14,6 +14,7 @@ import (
 type UserService interface {
 	RegisterUser(ctx context.Context, dto models.CreateUserDTO) (*models.AuthResponse, error)
 	LoginUser(ctx context.Context, dto models.LoginDTO) (*models.AuthResponse, error)
+	GetUserProfile(ctx context.Context, userID int) (*models.User, error)
 }
 
 type userService struct {
@@ -82,4 +83,15 @@ func (s *userService) LoginUser(ctx context.Context, dto models.LoginDTO) (*mode
 		User:  user,
 		Token: token,
 	}, nil
+}
+
+func (s *userService) GetUserProfile(ctx context.Context, userID int) (*models.User, error) {
+	user, err := s.repo.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, errors.New("user not found")
+		}
+		return nil, err
+	}
+	return user, nil
 }

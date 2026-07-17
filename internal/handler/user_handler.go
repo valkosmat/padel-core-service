@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"padel-core-service/internal/middleware"
 	"padel-core-service/internal/models"
 	"padel-core-service/internal/service"
 
@@ -54,4 +55,22 @@ func (h *UserHandler) Login(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, authData)
+}
+
+func (h *UserHandler) GetMe(c *gin.Context) {
+	// Достаем ID напрямую из контекста Gin, куда его положило Middleware
+	// c.MustGet запаникует, если ключа нет, но Middleware гарантирует, что ключ там есть!
+	userID := c.MustGet(middleware.UserIDKey).(int)
+
+	user, err := h.service.GetUserProfile(c.Request.Context(), userID)
+	if err != nil {
+		if err.Error() == "user not found" {
+			c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		return
+	}
+
+	c.JSON(http.StatusOK, user)
 }

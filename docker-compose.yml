@@ -37,6 +37,42 @@ services:
       timeout: 5s
       retries: 5
 
+  minio:
+    image: minio/minio:latest
+    container_name: padel_minio
+    ports:
+      - "9000:9000" # Порт для API (именно сюда будет стучаться ваш Go код)
+      - "9001:9001" # Порт для удобной веб-панели управления (Консоль)
+    environment:
+      - MINIO_ROOT_USER=minioadmin      # Аналог AWS_ACCESS_KEY_ID
+      - MINIO_ROOT_PASSWORD=minioadmin123 # Аналог AWS_SECRET_ACCESS_KEY
+    volumes:
+      - minio_data:/data # Чтобы файлы не пропадали при перезапуске
+    command: server /data --console-address ":9001"
+
+    # ... опционально: можно добавить сервис mc (MinIO Client),
+    # чтобы бакет создавался автоматически при старте
+  minio-init:
+    image: minio/mc
+    container_name: padel_minio_init
+    depends_on:
+      - minio
+    # Скрипт будет крутиться в цикле, пока mc alias set не выполнится успешно
+    entrypoint: >
+      /bin/sh -c "
+      echo 'Waiting for MinIO server to accept connections...';
+      until /usr/bin/mc alias set myminio http://minio:9000 minioadmin minioadmin123 2>/dev/null; do
+        echo 'MinIO is not ready yet, retrying in 1 second...';
+        sleep 1;
+      done;
+      echo 'MinIO is up and running! Creating bucket...';
+      /usr/bin/mc mb myminio/padel-video-bucket || true;
+      /usr/bin/mc anonymous set public myminio/padel-video-bucket || true;
+      echo 'Bucket initialization completed successfully!';
+      exit 0;
+      "
+
 volumes:
   # Объявляем именованный том для персистентности данных Postgres
   postgres-data:
+  minio_data:

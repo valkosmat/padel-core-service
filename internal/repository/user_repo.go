@@ -10,6 +10,7 @@ import (
 type UserRepository interface {
 	Create(ctx context.Context, user *models.User) error
 	FindByEmail(ctx context.Context, email string) (*models.User, error)
+	FindByID(ctx context.Context, id int) (*models.User, error)
 }
 
 type userRepo struct {
@@ -58,6 +59,29 @@ func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User,
 	)
 	if err != nil {
 		return nil, err // Если пользователь не найден, вернет sql.ErrNoRows
+	}
+	return user, nil
+}
+
+func (r *userRepo) FindByID(ctx context.Context, id int) (*models.User, error) {
+	query := `
+		SELECT id, email, password_hash, role, first_name, last_name, created_at, updated_at 
+		FROM users 
+		WHERE id = $1
+	`
+	user := &models.User{}
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&user.ID,
+		&user.Email,
+		&user.PasswordHash,
+		&user.Role,
+		&user.FirstName,
+		&user.LastName,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
 	}
 	return user, nil
 }
