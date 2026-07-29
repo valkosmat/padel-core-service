@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"padel-core-service/internal/broker"
+	"padel-core-service/internal/config"
 	"padel-core-service/internal/handler"
 	"padel-core-service/internal/middleware"
 	"padel-core-service/internal/repository"
@@ -17,13 +20,24 @@ import (
 )
 
 func main() {
+	cfg := config.Load()
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		dsn = "postgres://postgres:postgres@localhost:5432/padel?sslmode=disable"
 	}
+	dbHost := getEnv("DB_HOST", "localhost")
+	dbPort := getEnv("DB_PORT", "5432")
+	dbUser := getEnv("DB_USER", "padel_user")
+	dbPassword := getEnv("DB_PASSWORD", "padel_password") // Тот, что в docker-compose.yml для postgres
+	dbName := getEnv("DB_NAME", "padel_db")
+
+	dsn = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
+		dbUser, dbPassword, dbHost, dbPort, dbName,
+	)
+	dsn = "postgres://padel_user:padel_password@postgres-db:5432/padel_db?sslmode=disable"
 
 	// Инициализируем БД и накатываем миграции
-	database, err := db.InitDB(dsn)
+	database, err := db.InitDB(cfg.DatabaseDSN)
 	if err != nil {
 		log.Fatalf("failed to connect to db: %v", err)
 	}
@@ -35,8 +49,12 @@ func main() {
 		log.Fatalf("Failed to initialize S3 client: %v", err)
 	}
 
+	//kafkaBrokerURL := getEnv("KAFKA_BROKER", "kafka:9092") // Имя контейнера из docker-compose
+	kafkaTopic := "video-processing" // Название топика
+	producer := broker.NewKafkaProducer(cfg.KafkaBroker, kafkaTopic)
+
 	videoRepo := repository.NewVideoRepository(database)
-	videoService := service.NewVideoService(videoRepo, s3Service)
+	videoService := service.NewVideoService(videoRepo, s3Service, producer)
 	videoHandler := handler.NewVideoHandler(videoService)
 
 	userRepo := repository.NewUserRepository(database)
@@ -74,4 +92,11 @@ func main() {
 	if err := r.Run(":8080"); err != nil {
 		log.Fatalf("failed to run server: %v", err)
 	}
+}
+
+func getEnv(key, fallback string) string {
+	if value, exists := os.LookupEnv(key); exists {
+		return value
+	}
+	return fallback
 }

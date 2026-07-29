@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"padel-core-service/internal/broker"
 	"path/filepath"
 	"time"
 
@@ -17,14 +18,16 @@ type VideoService interface {
 }
 
 type videoService struct {
-	repo    repository.VideoRepository
-	storage storage.StorageService
+	repo     repository.VideoRepository
+	storage  storage.StorageService
+	producer broker.EventProducer
 }
 
-func NewVideoService(repo repository.VideoRepository, storage storage.StorageService) VideoService {
+func NewVideoService(repo repository.VideoRepository, storage storage.StorageService, producer broker.EventProducer) VideoService {
 	return &videoService{
-		repo:    repo,
-		storage: storage,
+		repo:     repo,
+		storage:  storage,
+		producer: producer,
 	}
 }
 
@@ -60,14 +63,36 @@ func (s *videoService) InitUpload(ctx context.Context, userID int, fileName stri
 }
 
 func (s *videoService) ConfirmUpload(ctx context.Context, userID int, videoID int) error {
-	// Меняем статус видео. Здесь мы требуем userID, чтобы другой пользователь
-	// не мог подтвердить (или изменить) чужое видео.
+	fmt.Printf("=== DEBUG START ===\n")
+	fmt.Printf("Incoming VideoID: %d\n", videoID)
+	fmt.Printf("Incoming UserID (Owner): %d\n", userID)
+	// 1. Меняем статус в БД на ANALYZING
 	if err := s.repo.UpdateStatus(ctx, videoID, userID, "ANALYZING"); err != nil {
+		fmt.Printf("DB Update Error: %v\n", err)
+		fmt.Printf("=== DEBUG END ===\n")
 		return fmt.Errorf("failed to confirm upload: %w", err)
 	}
 
-	// TODO: В будущем здесь мы отправим сообщение в Kafka/RabbitMQ
-	// чтобы Python-воркер начал анализировать видео.
+	// 2. Получаем само видео из БД, чтобы узнать S3Key (вам понадобится добавить метод FindByID в video_repo)
+	video, err := s.repo.FindByID(ctx, videoID)
+	if err != nil {
+		return fmt.Errorf("failed to get video: %w", err)
+	}
+
+	// 3. Отправляем событие в Kafka
+	event := broker.VideoAnalysisEvent{
+		VideoID: video.ID,
+		S3Key:   video.S3Key,
+		OwnerID: video.OwnerID,
+	}
+
+	if err := s.producer.PublishVideoReadyEvent(ctx, event); err != nil {
+		// Ошибка отправки в Kafka.
+		// В реальном проекте здесь нужен паттерн Transactional Outbox,
+		// но для начала мы просто залогируем ошибку.
+		fmt.Printf("ERROR: Failed to publish to kafka for video %d: %v\n", videoID, err)
+		return err
+	}
 
 	return nil
 }
