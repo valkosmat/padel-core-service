@@ -1,6 +1,8 @@
 # Используем официальный образ Go (версия 1.22+ рекомендуема)
 FROM golang:1.26-alpine
 
+ENV GOFLAGS="-buildvcs=false"
+
 # Устанавливаем необходимые пакеты для сборки и работы Air
 # gcc и musl-dev нужны, если в будущем появятся CGO-зависимости
 RUN apk add --no-cache git build-base

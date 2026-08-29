@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"padel-core-service/internal/middleware"
 	"padel-core-service/internal/models"
+	"padel-core-service/internal/repository"
 	"padel-core-service/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -28,6 +30,12 @@ func (h *UserHandler) Register(c *gin.Context) {
 	// Теперь authData содержит и пользователя, и токен
 	authData, err := h.service.RegisterUser(c.Request.Context(), req)
 	if err != nil {
+		if errors.Is(err, repository.ErrEmailExists) {
+			c.JSON(http.StatusConflict, gin.H{"error": "email already registered"})
+			return
+		}
+		// Записываем реальную причину в лог, клиенту отдаём общую ошибку
+		c.Error(err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create user"})
 		return
 	}

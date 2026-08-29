@@ -3,8 +3,14 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"padel-core-service/internal/models"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// ErrEmailExists — признак того, что email уже занят (unique violation)
+var ErrEmailExists = errors.New("email already registered")
 
 // Интерфейс позволяет легко написать Mock для тестов сервиса
 type UserRepository interface {
@@ -36,6 +42,12 @@ func (r *userRepo) Create(ctx context.Context, user *models.User) error {
 		user.FirstName,
 		user.LastName,
 	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+
+	// Email уже есть в БД (unique constraint users_email_key)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return ErrEmailExists
+	}
 
 	return err
 }

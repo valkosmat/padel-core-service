@@ -70,8 +70,8 @@ func main() {
 		api.POST("/login", userHandler.Login)
 	}
 
-	r.GET("/healthz", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "healthy"})
+	r.GET("/health", func(c *gin.Context) {
+		c.Status(http.StatusOK)
 	})
 
 	protectedAPI := r.Group("/api/v1")
