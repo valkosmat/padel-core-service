@@ -25,9 +25,10 @@ type kafkaProducer struct {
 
 func NewKafkaProducer(brokerURL, topic string) EventProducer {
 	w := &kafka.Writer{
-		Addr:     kafka.TCP(brokerURL),
-		Topic:    topic,
-		Balancer: &kafka.LeastBytes{}, // Стратегия распределения по партициям
+		Addr:                   kafka.TCP(brokerURL),
+		Topic:                  topic,
+		Balancer:               &kafka.LeastBytes{}, // Стратегия распределения по партициям
+		AllowAutoTopicCreation: true,
 	}
 
 	return &kafkaProducer{writer: w}

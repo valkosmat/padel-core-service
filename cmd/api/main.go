@@ -81,6 +81,8 @@ func main() {
 		protectedAPI.GET("/users/me", userHandler.GetMe)
 		protectedAPI.POST("/videos/presigned-url", videoHandler.GetPresignedURL)
 		protectedAPI.POST("/videos/:id/complete", videoHandler.ConfirmUpload)
+		protectedAPI.GET("/videos", videoHandler.ListVideos)
+		protectedAPI.GET("/videos/:id/clips", videoHandler.GetClips)
 
 		// В будущем сюда же добавятся:
 		// protectedAPI.POST("/videos", videoHandler.CreateVideo)

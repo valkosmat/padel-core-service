@@ -21,3 +21,13 @@ type PresignedURLResponseDTO struct {
 	S3Key        string `json:"s3_key"`
 	PresignedURL string `json:"presigned_url"`
 }
+
+type VideoClip struct {
+	ID               int       `json:"id"`
+	ParentVideoID    int       `json:"parent_video_id"`
+	S3Key            string    `json:"s3_key"`
+	StartTimeSeconds int       `json:"start_time_seconds"`
+	EndTimeSeconds   int       `json:"end_time_seconds"`
+	ClipType         string    `json:"clip_type"`
+	CreatedAt        time.Time `json:"created_at"`
+}

@@ -61,3 +61,40 @@ func (h *VideoHandler) ConfirmUpload(c *gin.Context) {
 		"status":  "ANALYZING",
 	})
 }
+
+// ListVideos — GET /api/v1/videos
+func (h *VideoHandler) ListVideos(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+
+	videos, err := h.service.ListUserVideos(c.Request.Context(), userID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to list videos"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"videos": videos})
+}
+
+// GetClips — GET /api/v1/videos/:id/clips
+func (h *VideoHandler) GetClips(c *gin.Context) {
+	videoIDStr := c.Param("id")
+	videoID, err := strconv.Atoi(videoIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid video ID"})
+		return
+	}
+
+	userID := c.MustGet(middleware.UserIDKey).(int)
+
+	clips, err := h.service.GetVideoClips(c.Request.Context(), userID, videoID)
+	if err != nil {
+		if err.Error() == "video not found" {
+			c.JSON(http.StatusNotFound, gin.H{"error": "video not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to get clips"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"clips": clips})
+}

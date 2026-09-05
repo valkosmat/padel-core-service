@@ -10,6 +10,8 @@ type VideoRepository interface {
 	Create(ctx context.Context, video *models.Video) error
 	UpdateStatus(ctx context.Context, id int, ownerID int, status string) error
 	FindByID(ctx context.Context, id int) (*models.Video, error)
+	FindByOwner(ctx context.Context, ownerID int) ([]*models.Video, error)
+	FindClipsByVideoID(ctx context.Context, videoID int) ([]*models.VideoClip, error)
 }
 
 type videoRepo struct {
@@ -60,4 +62,71 @@ func (r *videoRepo) FindByID(ctx context.Context, id int) (*models.Video, error)
 	}
 
 	return video, nil
+}
+
+func (r *videoRepo) FindByOwner(ctx context.Context, ownerID int) ([]*models.Video, error) {
+	query := `
+		SELECT id, owner_id, s3_key, status, duration_seconds, created_at 
+		FROM videos 
+		WHERE owner_id = $1
+		ORDER BY created_at DESC
+	`
+	rows, err := r.db.QueryContext(ctx, query, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var videos []*models.Video
+	for rows.Next() {
+		video := &models.Video{}
+		if err := rows.Scan(
+			&video.ID,
+			&video.OwnerID,
+			&video.S3Key,
+			&video.Status,
+			&video.DurationSeconds,
+			&video.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		videos = append(videos, video)
+	}
+	return videos, rows.Err()
+}
+
+func (r *videoRepo) FindClipsByVideoID(ctx context.Context, videoID int) ([]*models.VideoClip, error) {
+	query := `
+		SELECT id, parent_video_id, s3_key, start_time_seconds, end_time_seconds, clip_type, created_at
+		FROM video_clips
+		WHERE parent_video_id = $1
+		ORDER BY start_time_seconds ASC
+	`
+	rows, err := r.db.QueryContext(ctx, query, videoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var clips []*models.VideoClip
+	for rows.Next() {
+		clip := &models.VideoClip{}
+		var clipType sql.NullString
+		if err := rows.Scan(
+			&clip.ID,
+			&clip.ParentVideoID,
+			&clip.S3Key,
+			&clip.StartTimeSeconds,
+			&clip.EndTimeSeconds,
+			&clipType,
+			&clip.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if clipType.Valid {
+			clip.ClipType = clipType.String
+		}
+		clips = append(clips, clip)
+	}
+	return clips, rows.Err()
 }

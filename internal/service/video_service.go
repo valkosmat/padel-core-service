@@ -15,6 +15,8 @@ import (
 type VideoService interface {
 	InitUpload(ctx context.Context, userID int, fileName string) (*models.PresignedURLResponseDTO, error)
 	ConfirmUpload(ctx context.Context, userID int, videoID int) error
+	ListUserVideos(ctx context.Context, userID int) ([]*models.Video, error)
+	GetVideoClips(ctx context.Context, userID int, videoID int) ([]*models.VideoClip, error)
 }
 
 type videoService struct {
@@ -95,4 +97,20 @@ func (s *videoService) ConfirmUpload(ctx context.Context, userID int, videoID in
 	}
 
 	return nil
+}
+
+func (s *videoService) ListUserVideos(ctx context.Context, userID int) ([]*models.Video, error) {
+	return s.repo.FindByOwner(ctx, userID)
+}
+
+func (s *videoService) GetVideoClips(ctx context.Context, userID int, videoID int) ([]*models.VideoClip, error) {
+	// Сначала проверяем, что видео принадлежит пользователю
+	video, err := s.repo.FindByID(ctx, videoID)
+	if err != nil {
+		return nil, err
+	}
+	if video.OwnerID != userID {
+		return nil, fmt.Errorf("video not found")
+	}
+	return s.repo.FindClipsByVideoID(ctx, videoID)
 }
