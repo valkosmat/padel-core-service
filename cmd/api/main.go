@@ -61,6 +61,16 @@ func main() {
 	userService := service.NewUserService(userRepo)
 	userHandler := handler.NewUserHandler(userService)
 
+	coachProfileService := service.NewCoachProfileService(userRepo)
+	coachProfileHandler := handler.NewCoachProfileHandler(coachProfileService)
+
+	orderService := service.NewOrderService(
+		repository.NewOrderRepository(database),
+		videoRepo,
+		userRepo,
+	)
+	orderHandler := handler.NewOrderHandler(orderService)
+
 	r := gin.Default()
 
 	// 2. Регистрируем эндпоинт
@@ -84,10 +94,31 @@ func main() {
 		protectedAPI.GET("/videos", videoHandler.ListVideos)
 		protectedAPI.GET("/videos/:id/clips", videoHandler.GetClips)
 
+		// Coach Profile (тренер управляет своим профилем)
+		protectedAPI.GET("/coach/profile", coachProfileHandler.GetMyProfile)
+		protectedAPI.PATCH("/coach/profile", coachProfileHandler.UpdateMyProfile)
+
+		// Orders
+		protectedAPI.POST("/orders", orderHandler.CreateOrder)
+		protectedAPI.GET("/orders", orderHandler.GetMyOrders)
+		protectedAPI.GET("/orders/:id", orderHandler.GetOrder)
+		protectedAPI.GET("/coach/orders", orderHandler.GetCoachOrders)
+
 		// В будущем сюда же добавятся:
 		// protectedAPI.POST("/videos", videoHandler.CreateVideo)
 		// protectedAPI.GET("/orders", orderHandler.GetMyOrders)
 	}
+
+	// Публичные маршруты каталога тренеров (не требуют авторизации тренера, но нужна аутентификация пользователя)
+	publicCoaches := r.Group("/api/v1")
+	publicCoaches.Use(middleware.RequireAuth())
+	{
+		publicCoaches.GET("/coaches", coachProfileHandler.ListCoaches)
+		publicCoaches.GET("/coaches/:id", coachProfileHandler.GetPublicProfile)
+	}
+
+	// Webhooks (public, no auth)
+	r.POST("/webhooks/yookassa", orderHandler.YooKassaWebhook)
 
 	// Запуск сервера
 	log.Println("Starting Core Service on :8080...")
