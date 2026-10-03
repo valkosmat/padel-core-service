@@ -119,3 +119,64 @@ func (h *OrderHandler) YooKassaWebhook(c *gin.Context) {
 
 	c.Status(http.StatusOK)
 }
+
+func (h *OrderHandler) GetCoachOrderDetail(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+
+	detail, err := h.service.GetCoachOrderDetail(c.Request.Context(), userID, orderID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, detail)
+}
+
+func (h *OrderHandler) UpdateOrderStatusByCoach(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+
+	var dto models.CoachUpdateOrderStatusDTO
+	if err := c.ShouldBindJSON(&dto); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "details": err.Error()})
+		return
+	}
+
+	if err := h.service.UpdateOrderStatusByCoach(c.Request.Context(), userID, orderID, dto.Status); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update status"})
+		return
+	}
+
+	c.Status(http.StatusOK)
+}
+
+func (h *OrderHandler) UploadAnalysis(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+
+	var dto models.CoachUploadAnalysisDTO
+	if err := c.ShouldBindJSON(&dto); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "details": err.Error()})
+		return
+	}
+
+	if err := h.service.UploadAnalysis(c.Request.Context(), userID, orderID, dto); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload analysis"})
+		return
+	}
+
+	c.Status(http.StatusOK)
+}

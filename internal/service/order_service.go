@@ -29,24 +29,30 @@ type OrderService interface {
 	HandlePaymentSuccess(ctx context.Context, orderID int, paymentID string) error
 	HandlePaymentFailed(ctx context.Context, orderID int) error
 	GetPaymentURL(orderID int, amount float64, description, returnURL string) (string, error)
+	// Coach Dashboard
+	GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error)
+	UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error
+	UploadAnalysis(ctx context.Context, coachID, orderID int, dto models.CoachUploadAnalysisDTO) error
 }
 
 type orderService struct {
-	orderRepo   repository.OrderRepository
-	videoRepo   repository.VideoRepository
-	userRepo    repository.UserRepository
-	coachRepo   repository.UserRepository
+	orderRepo       repository.OrderRepository
+	videoRepo       repository.VideoRepository
+	userRepo        repository.UserRepository
+	notificationSvc NotificationService
 }
 
 func NewOrderService(
 	orderRepo repository.OrderRepository,
 	videoRepo repository.VideoRepository,
 	userRepo repository.UserRepository,
+	notificationSvc NotificationService,
 ) OrderService {
 	return &orderService{
-		orderRepo: orderRepo,
-		videoRepo: videoRepo,
-		userRepo:  userRepo,
+		orderRepo:       orderRepo,
+		videoRepo:       videoRepo,
+		userRepo:        userRepo,
+		notificationSvc: notificationSvc,
 	}
 }
 
@@ -54,9 +60,6 @@ func (s *orderService) CreateOrder(ctx context.Context, studentID int, dto model
 	video, err := s.videoRepo.FindByID(ctx, dto.VideoID)
 	if err != nil {
 		return nil, repository.ErrVideoNotFound
-	}
-	if err != nil {
-		return nil, err
 	}
 	if video.OwnerID != studentID {
 		return nil, ErrVideoNotOwned
@@ -104,6 +107,9 @@ func (s *orderService) CreateOrder(ctx context.Context, studentID int, dto model
 		return nil, err
 	}
 
+	// Notify order created
+	_ = s.notificationSvc.NotifyOrderCreated(ctx, order.ID, studentID, dto.CoachID)
+
 	paymentURL, err := s.GetPaymentURL(order.ID, amount, fmt.Sprintf("Разбор видео #%d тренером %s %s", dto.VideoID, coach.FirstName, coach.LastName), "")
 	if err != nil {
 		return nil, err
@@ -143,7 +149,18 @@ func (s *orderService) GetCoachOrders(ctx context.Context, coachID int) ([]*mode
 }
 
 func (s *orderService) HandlePaymentSuccess(ctx context.Context, orderID int, paymentID string) error {
-	return s.orderRepo.UpdateStatus(ctx, orderID, models.OrderStatusPaid, paymentID, "yookassa")
+	order, err := s.orderRepo.GetByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.orderRepo.UpdateStatus(ctx, orderID, models.OrderStatusPaid, paymentID, "yookassa"); err != nil {
+		return err
+	}
+
+	// Notify payment success
+	_ = s.notificationSvc.NotifyOrderPaid(ctx, orderID, order.StudentID, order.CoachID)
+	return nil
 }
 
 func (s *orderService) HandlePaymentFailed(ctx context.Context, orderID int) error {
@@ -184,4 +201,43 @@ func (s *orderService) GetPaymentURL(orderID int, amount float64, description, r
 	params.Set("quickpayForm", "shop")
 
 	return baseURL + "?" + params.Encode(), nil
+}
+
+func (s *orderService) GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error) {
+	return s.orderRepo.GetCoachOrderDetail(ctx, coachID, orderID)
+}
+
+func (s *orderService) UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error {
+	if err := s.orderRepo.UpdateOrderStatusByCoach(ctx, coachID, orderID, status); err != nil {
+		return err
+	}
+
+	order, err := s.orderRepo.GetByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+
+	switch status {
+	case models.OrderStatusProcessing:
+		_ = s.notificationSvc.NotifyOrderProcessing(ctx, orderID, coachID)
+	case models.OrderStatusCompleted:
+		_ = s.notificationSvc.NotifyOrderCompleted(ctx, orderID, order.StudentID)
+	}
+
+	return nil
+}
+
+func (s *orderService) UploadAnalysis(ctx context.Context, coachID, orderID int, dto models.CoachUploadAnalysisDTO) error {
+	order, err := s.orderRepo.GetByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.orderRepo.UploadAnalysis(ctx, coachID, orderID, dto); err != nil {
+		return err
+	}
+
+	// Notify student that analysis is completed
+	_ = s.notificationSvc.NotifyOrderCompleted(ctx, orderID, order.StudentID)
+	return nil
 }

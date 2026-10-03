@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"padel-core-service/internal/models"
 
@@ -23,6 +24,10 @@ type OrderRepository interface {
 	UpdateStatus(ctx context.Context, id int, status models.OrderStatus, paymentID, paymentProvider string) error
 	UpdateWebhookPayload(ctx context.Context, id int, payload []byte) error
 	GetByPaymentID(ctx context.Context, paymentID string) (*models.Order, error)
+	// Coach Dashboard
+	GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error)
+	UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error
+	UploadAnalysis(ctx context.Context, coachID, orderID int, dto models.CoachUploadAnalysisDTO) error
 }
 
 type orderRepo struct {
@@ -189,6 +194,7 @@ func (r *orderRepo) GetByPaymentID(ctx context.Context, paymentID string) (*mode
 		FROM orders WHERE payment_id = $1
 	`
 	order := &models.Order{}
+	var paymentIDNull, paymentProviderNull sql.NullString
 	err := r.db.QueryRowContext(ctx, query, paymentID).Scan(
 		&order.ID,
 		&order.StudentID,
@@ -196,8 +202,8 @@ func (r *orderRepo) GetByPaymentID(ctx context.Context, paymentID string) (*mode
 		&order.VideoID,
 		&order.Status,
 		&order.Amount,
-		&order.PaymentID,
-		&order.PaymentProvider,
+		&paymentIDNull,
+		&paymentProviderNull,
 		&order.CreatedAt,
 		&order.UpdatedAt,
 	)
@@ -207,5 +213,113 @@ func (r *orderRepo) GetByPaymentID(ctx context.Context, paymentID string) (*mode
 		}
 		return nil, err
 	}
+	if paymentIDNull.Valid {
+		order.PaymentID = paymentIDNull.String
+	}
+	if paymentProviderNull.Valid {
+		order.PaymentProvider = paymentProviderNull.String
+	}
 	return order, nil
+}
+
+func (r *orderRepo) GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error) {
+	query := `
+		SELECT 
+			o.id, o.student_id, o.coach_id, o.video_id, o.status, o.amount,
+			o.payment_id, o.payment_provider, o.analysis_text, o.analysis_video_s3_key,
+			o.completed_at, o.created_at, o.updated_at,
+			u.first_name, u.last_name, u.email,
+			v.s3_key, v.duration_seconds
+		FROM orders o
+		JOIN users u ON u.id = o.student_id
+		JOIN videos v ON v.id = o.video_id
+		WHERE o.id = $1 AND o.coach_id = $2
+	`
+	detail := &models.CoachOrderDetail{Order: &models.Order{}}
+	var paymentID, paymentProvider, analysisText, analysisVideoS3Key, completedAt sql.NullString
+	var firstName, lastName, email, s3Key sql.NullString
+	var durationSeconds sql.NullInt64
+	err := r.db.QueryRowContext(ctx, query, orderID, coachID).Scan(
+		&detail.ID, &detail.StudentID, &detail.CoachID, &detail.VideoID, &detail.Status, &detail.Amount,
+		&paymentID, &paymentProvider, &analysisText, &analysisVideoS3Key,
+		&completedAt, &detail.CreatedAt, &detail.UpdatedAt,
+		&firstName, &lastName, &email,
+		&s3Key, &durationSeconds,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, ErrOrderNotFound
+		}
+		return nil, err
+	}
+	if paymentID.Valid {
+		detail.PaymentID = paymentID.String
+	}
+	if paymentProvider.Valid {
+		detail.PaymentProvider = paymentProvider.String
+	}
+	if analysisText.Valid {
+		detail.AnalysisText = analysisText.String
+	}
+	if analysisVideoS3Key.Valid {
+		detail.AnalysisVideoS3Key = analysisVideoS3Key.String
+	}
+	if completedAt.Valid {
+		if t, err := time.Parse(time.RFC3339, completedAt.String); err == nil {
+			detail.CompletedAt = &t
+		}
+	}
+	if firstName.Valid && lastName.Valid {
+		detail.StudentName = firstName.String + " " + lastName.String
+	}
+	if email.Valid {
+		detail.StudentEmail = email.String
+	}
+	if s3Key.Valid {
+		detail.VideoS3Key = s3Key.String
+	}
+	if durationSeconds.Valid {
+		detail.VideoDuration = int(durationSeconds.Int64)
+	}
+	return detail, nil
+}
+
+func (r *orderRepo) UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error {
+	query := `
+		UPDATE orders
+		SET status = $1, updated_at = NOW()
+		WHERE id = $2 AND coach_id = $3
+	`
+	res, err := r.db.ExecContext(ctx, query, status, orderID, coachID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrOrderNotFound
+	}
+	return nil
+}
+
+func (r *orderRepo) UploadAnalysis(ctx context.Context, coachID, orderID int, dto models.CoachUploadAnalysisDTO) error {
+	query := `
+		UPDATE orders
+		SET analysis_text = $1, analysis_video_s3_key = $2, status = 'COMPLETED', completed_at = NOW(), updated_at = NOW()
+		WHERE id = $3 AND coach_id = $4
+	`
+	res, err := r.db.ExecContext(ctx, query, dto.AnalysisText, dto.AnalysisVideoS3Key, orderID, coachID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrOrderNotFound
+	}
+	return nil
 }

@@ -68,8 +68,12 @@ func main() {
 		repository.NewOrderRepository(database),
 		videoRepo,
 		userRepo,
+		service.NewNotificationService(repository.NewNotificationRepository(database)),
 	)
 	orderHandler := handler.NewOrderHandler(orderService)
+
+	notificationService := service.NewNotificationService(repository.NewNotificationRepository(database))
+	notificationHandler := handler.NewNotificationHandler(notificationService)
 
 	r := gin.Default()
 
@@ -104,6 +108,11 @@ func main() {
 		protectedAPI.GET("/orders/:id", orderHandler.GetOrder)
 		protectedAPI.GET("/coach/orders", orderHandler.GetCoachOrders)
 
+		// Coach Dashboard
+		protectedAPI.GET("/coach/orders/:id", orderHandler.GetCoachOrderDetail)
+		protectedAPI.PATCH("/coach/orders/:id/status", orderHandler.UpdateOrderStatusByCoach)
+		protectedAPI.POST("/coach/orders/:id/analysis", orderHandler.UploadAnalysis)
+
 		// В будущем сюда же добавятся:
 		// protectedAPI.POST("/videos", videoHandler.CreateVideo)
 		// protectedAPI.GET("/orders", orderHandler.GetMyOrders)
@@ -119,6 +128,12 @@ func main() {
 
 	// Webhooks (public, no auth)
 	r.POST("/webhooks/yookassa", orderHandler.YooKassaWebhook)
+
+	// Notifications
+	protectedAPI.GET("/notifications", notificationHandler.GetNotifications)
+	protectedAPI.GET("/notifications/unread-count", notificationHandler.GetUnreadCount)
+	protectedAPI.POST("/notifications/read", notificationHandler.MarkAsRead)
+	protectedAPI.POST("/notifications/read-all", notificationHandler.MarkAllAsRead)
 
 	// Запуск сервера
 	log.Println("Starting Core Service on :8080...")
