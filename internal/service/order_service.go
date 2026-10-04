@@ -33,6 +33,8 @@ type OrderService interface {
 	GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error)
 	UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error
 	UploadAnalysis(ctx context.Context, coachID, orderID int, dto models.CoachUploadAnalysisDTO) error
+	// Student Analysis View
+	GetStudentOrderDetail(ctx context.Context, studentID, orderID int) (*models.CoachOrderDetail, error)
 }
 
 type orderService struct {
@@ -205,6 +207,17 @@ func (s *orderService) GetPaymentURL(orderID int, amount float64, description, r
 
 func (s *orderService) GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error) {
 	return s.orderRepo.GetCoachOrderDetail(ctx, coachID, orderID)
+}
+
+func (s *orderService) GetStudentOrderDetail(ctx context.Context, studentID, orderID int) (*models.CoachOrderDetail, error) {
+	detail, err := s.orderRepo.GetCoachOrderDetail(ctx, 0, orderID) // coachID=0 means no coach filter
+	if err != nil {
+		return nil, err
+	}
+	if detail.StudentID != studentID {
+		return nil, repository.ErrOrderNotFound
+	}
+	return detail, nil
 }
 
 func (s *orderService) UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error {

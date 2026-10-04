@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"padel-core-service/internal/models"
@@ -223,7 +224,14 @@ func (r *orderRepo) GetByPaymentID(ctx context.Context, paymentID string) (*mode
 }
 
 func (r *orderRepo) GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error) {
-	query := `
+	whereClause := "WHERE o.id = $1"
+	args := []interface{}{orderID}
+	if coachID > 0 {
+		whereClause += " AND o.coach_id = $2"
+		args = append(args, coachID)
+	}
+
+	query := fmt.Sprintf(`
 		SELECT 
 			o.id, o.student_id, o.coach_id, o.video_id, o.status, o.amount,
 			o.payment_id, o.payment_provider, o.analysis_text, o.analysis_video_s3_key,
@@ -233,19 +241,32 @@ func (r *orderRepo) GetCoachOrderDetail(ctx context.Context, coachID, orderID in
 		FROM orders o
 		JOIN users u ON u.id = o.student_id
 		JOIN videos v ON v.id = o.video_id
-		WHERE o.id = $1 AND o.coach_id = $2
-	`
+		%s
+	`, whereClause)
+
 	detail := &models.CoachOrderDetail{Order: &models.Order{}}
 	var paymentID, paymentProvider, analysisText, analysisVideoS3Key, completedAt sql.NullString
 	var firstName, lastName, email, s3Key sql.NullString
 	var durationSeconds sql.NullInt64
-	err := r.db.QueryRowContext(ctx, query, orderID, coachID).Scan(
-		&detail.ID, &detail.StudentID, &detail.CoachID, &detail.VideoID, &detail.Status, &detail.Amount,
-		&paymentID, &paymentProvider, &analysisText, &analysisVideoS3Key,
-		&completedAt, &detail.CreatedAt, &detail.UpdatedAt,
-		&firstName, &lastName, &email,
-		&s3Key, &durationSeconds,
-	)
+
+	var err error
+	if coachID > 0 {
+		err = r.db.QueryRowContext(ctx, query, orderID, coachID).Scan(
+			&detail.ID, &detail.StudentID, &detail.CoachID, &detail.VideoID, &detail.Status, &detail.Amount,
+			&paymentID, &paymentProvider, &analysisText, &analysisVideoS3Key,
+			&completedAt, &detail.CreatedAt, &detail.UpdatedAt,
+			&firstName, &lastName, &email,
+			&s3Key, &durationSeconds,
+		)
+	} else {
+		err = r.db.QueryRowContext(ctx, query, orderID).Scan(
+			&detail.ID, &detail.StudentID, &detail.CoachID, &detail.VideoID, &detail.Status, &detail.Amount,
+			&paymentID, &paymentProvider, &analysisText, &analysisVideoS3Key,
+			&completedAt, &detail.CreatedAt, &detail.UpdatedAt,
+			&firstName, &lastName, &email,
+			&s3Key, &durationSeconds,
+		)
+	}
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ErrOrderNotFound

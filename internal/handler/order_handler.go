@@ -120,6 +120,42 @@ func (h *OrderHandler) YooKassaWebhook(c *gin.Context) {
 	c.Status(http.StatusOK)
 }
 
+func (h *OrderHandler) TestYooKassaWebhook(c *gin.Context) {
+	var webhook models.PaymentWebhookDTO
+	if err := c.ShouldBindJSON(&webhook); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid webhook payload"})
+		return
+	}
+
+	orderID := 0
+	if webhook.Object.Metadata.OrderID != "" {
+		fmt.Sscanf(webhook.Object.Metadata.OrderID, "%d", &orderID)
+	}
+
+	if orderID == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "order_id required"})
+		return
+	}
+
+	switch webhook.Event {
+	case "payment.succeeded":
+		if err := h.service.HandlePaymentSuccess(c.Request.Context(), orderID, webhook.Object.ID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process payment"})
+			return
+		}
+	case "payment.canceled":
+		if err := h.service.HandlePaymentFailed(c.Request.Context(), orderID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process payment"})
+			return
+		}
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported event"})
+		return
+	}
+
+	c.Status(http.StatusOK)
+}
+
 func (h *OrderHandler) GetCoachOrderDetail(c *gin.Context) {
 	userID := c.MustGet(middleware.UserIDKey).(int)
 	orderID, err := parseIDParam(c, "id")
@@ -157,6 +193,23 @@ func (h *OrderHandler) UpdateOrderStatusByCoach(c *gin.Context) {
 	}
 
 	c.Status(http.StatusOK)
+}
+
+func (h *OrderHandler) GetStudentOrderDetail(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+
+	detail, err := h.service.GetStudentOrderDetail(c.Request.Context(), userID, orderID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+		return
+	}
+
+	c.JSON(http.StatusOK, detail)
 }
 
 func (h *OrderHandler) UploadAnalysis(c *gin.Context) {

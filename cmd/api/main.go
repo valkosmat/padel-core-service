@@ -106,6 +106,7 @@ func main() {
 		protectedAPI.POST("/orders", orderHandler.CreateOrder)
 		protectedAPI.GET("/orders", orderHandler.GetMyOrders)
 		protectedAPI.GET("/orders/:id", orderHandler.GetOrder)
+		protectedAPI.GET("/orders/:id/analysis", orderHandler.GetStudentOrderDetail)
 		protectedAPI.GET("/coach/orders", orderHandler.GetCoachOrders)
 
 		// Coach Dashboard
@@ -127,7 +128,8 @@ func main() {
 	}
 
 	// Webhooks (public, no auth)
-	r.POST("/webhooks/yookassa", orderHandler.YooKassaWebhook)
+	r.POST("/api/v1/webhooks/yookassa", orderHandler.YooKassaWebhook)
+	r.POST("/api/v1/webhooks/yookassa-test", orderHandler.TestYooKassaWebhook)
 
 	// Notifications
 	protectedAPI.GET("/notifications", notificationHandler.GetNotifications)
