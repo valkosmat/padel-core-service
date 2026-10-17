@@ -72,59 +72,59 @@ func (s *notificationService) GetUnreadCount(ctx context.Context, userID int) (i
 func (s *notificationService) NotifyOrderCreated(ctx context.Context, orderID int, studentID, coachID int) error {
 	// Notify student
 	_ = s.Create(ctx, &models.Notification{
-		UserID: studentID,
-		Type:   models.NotificationOrderCreated,
-		Title:  "Заказ создан",
+		UserID:  studentID,
+		Type:    models.NotificationOrderCreated,
+		Title:   "Заказ создан",
 		Message: "Ваш заказ на разбор видео создан. Ожидает оплаты.",
-		Data:   map[string]any{"order_id": orderID, "role": "student"},
+		Data:    map[string]any{"order_id": orderID, "role": "student"},
 	})
 	// Notify coach
 	_ = s.Create(ctx, &models.Notification{
-		UserID: coachID,
-		Type:   models.NotificationOrderCreated,
-		Title:  "Новый заказ",
+		UserID:  coachID,
+		Type:    models.NotificationOrderCreated,
+		Title:   "Новый заказ",
 		Message: "У вас новый заказ на разбор видео.",
-		Data:   map[string]any{"order_id": orderID, "role": "coach"},
+		Data:    map[string]any{"order_id": orderID, "role": "coach"},
 	})
 	return nil
 }
 
 func (s *notificationService) NotifyOrderPaid(ctx context.Context, orderID int, studentID, coachID int) error {
 	_ = s.Create(ctx, &models.Notification{
-		UserID: studentID,
-		Type:   models.NotificationOrderPaid,
-		Title:  "Оплата прошла успешно",
+		UserID:  studentID,
+		Type:    models.NotificationOrderPaid,
+		Title:   "Оплата прошла успешно",
 		Message: "Ваш заказ оплачен. Тренер приступит к разбору в ближайшее время.",
-		Data:   map[string]any{"order_id": orderID},
+		Data:    map[string]any{"order_id": orderID},
 	})
 	_ = s.Create(ctx, &models.Notification{
-		UserID: coachID,
-		Type:   models.NotificationOrderPaid,
-		Title:  "Заказ оплачен",
+		UserID:  coachID,
+		Type:    models.NotificationOrderPaid,
+		Title:   "Заказ оплачен",
 		Message: "Студент оплатил заказ. Можно приступать к разбору.",
-		Data:   map[string]any{"order_id": orderID},
+		Data:    map[string]any{"order_id": orderID},
 	})
 	return nil
 }
 
-func (s *notificationService) NotifyOrderProcessing(ctx context.Context, orderID int, coachID int) error {
+func (s *notificationService) NotifyOrderProcessing(ctx context.Context, orderID int, studentID int) error {
 	_ = s.Create(ctx, &models.Notification{
-		UserID: coachID,
-		Type:   models.NotificationOrderProcessing,
-		Title:  "Разбор в процессе",
-		Message: "Вы начали разбор видео.",
-		Data:   map[string]any{"order_id": orderID},
+		UserID:  studentID,
+		Type:    models.NotificationOrderProcessing,
+		Title:   "Разбор в процессе",
+		Message: "Тренер начал разбор вашего видео.",
+		Data:    map[string]any{"order_id": orderID},
 	})
 	return nil
 }
 
 func (s *notificationService) NotifyOrderCompleted(ctx context.Context, orderID int, studentID int) error {
 	_ = s.Create(ctx, &models.Notification{
-		UserID: studentID,
-		Type:   models.NotificationOrderCompleted,
-		Title:  "Разбор готов",
+		UserID:  studentID,
+		Type:    models.NotificationOrderCompleted,
+		Title:   "Разбор готов",
 		Message: "Тренер завершил разбор вашего видео. Результаты доступны в заказе.",
-		Data:   map[string]any{"order_id": orderID},
+		Data:    map[string]any{"order_id": orderID},
 	})
 	return nil
 }

@@ -57,8 +57,8 @@ func (h *VideoHandler) ConfirmUpload(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"message": "Upload confirmed, analysis started",
-		"status":  "ANALYZING",
+		"message": "Upload confirmed, waiting for payment to start analysis",
+		"status":  "PENDING",
 	})
 }
 

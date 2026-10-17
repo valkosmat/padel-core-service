@@ -12,13 +12,13 @@ import (
 )
 
 var (
-	ErrVideoNotOwned    = errors.New("video not owned by student")
-	ErrCoachNotFound    = errors.New("coach not found")
-	ErrVideoNotReady    = errors.New("video not ready for analysis")
-	ErrOrderExists      = errors.New("order already exists for this video and coach")
-	ErrInvalidAmount    = errors.New("invalid amount")
-	ErrPaymentFailed    = errors.New("payment failed")
-	ErrOrderNotFound    = errors.New("order not found")
+	ErrVideoNotOwned = errors.New("video not owned by student")
+	ErrCoachNotFound = errors.New("coach not found")
+	ErrVideoNotReady = errors.New("video not ready for analysis")
+	ErrOrderExists   = errors.New("order already exists for this video and coach")
+	ErrInvalidAmount = errors.New("invalid amount")
+	ErrPaymentFailed = errors.New("payment failed")
+	ErrOrderNotFound = errors.New("order not found")
 )
 
 type OrderService interface {
@@ -42,6 +42,7 @@ type orderService struct {
 	videoRepo       repository.VideoRepository
 	userRepo        repository.UserRepository
 	notificationSvc NotificationService
+	videoSvc        VideoService
 }
 
 func NewOrderService(
@@ -49,12 +50,14 @@ func NewOrderService(
 	videoRepo repository.VideoRepository,
 	userRepo repository.UserRepository,
 	notificationSvc NotificationService,
+	videoSvc VideoService,
 ) OrderService {
 	return &orderService{
 		orderRepo:       orderRepo,
 		videoRepo:       videoRepo,
 		userRepo:        userRepo,
 		notificationSvc: notificationSvc,
+		videoSvc:        videoSvc,
 	}
 }
 
@@ -66,7 +69,8 @@ func (s *orderService) CreateOrder(ctx context.Context, studentID int, dto model
 	if video.OwnerID != studentID {
 		return nil, ErrVideoNotOwned
 	}
-	if video.Status != "COMPLETED" {
+	// Allow PENDING videos - they will be processed after payment
+	if video.Status != "COMPLETED" && video.Status != "PENDING" {
 		return nil, ErrVideoNotReady
 	}
 
@@ -97,11 +101,11 @@ func (s *orderService) CreateOrder(ctx context.Context, studentID int, dto model
 
 	amount := coachProfile.HourlyRate
 	order := &models.Order{
-		StudentID:      studentID,
-		CoachID:        dto.CoachID,
-		VideoID:        dto.VideoID,
-		Status:         models.OrderStatusDraft,
-		Amount:         amount,
+		StudentID:       studentID,
+		CoachID:         dto.CoachID,
+		VideoID:         dto.VideoID,
+		Status:          models.OrderStatusDraft,
+		Amount:          amount,
 		PaymentProvider: "yookassa",
 	}
 
@@ -160,6 +164,12 @@ func (s *orderService) HandlePaymentSuccess(ctx context.Context, orderID int, pa
 		return err
 	}
 
+	// Trigger video processing after successful payment
+	if err := s.videoSvc.TriggerProcessing(ctx, order.VideoID, orderID); err != nil {
+		fmt.Printf("ERROR: Failed to trigger video processing for order %d: %v\n", orderID, err)
+		// Don't fail the payment, just log the error
+	}
+
 	// Notify payment success
 	_ = s.notificationSvc.NotifyOrderPaid(ctx, orderID, order.StudentID, order.CoachID)
 	return nil
@@ -206,7 +216,12 @@ func (s *orderService) GetPaymentURL(orderID int, amount float64, description, r
 }
 
 func (s *orderService) GetCoachOrderDetail(ctx context.Context, coachID, orderID int) (*models.CoachOrderDetail, error) {
-	return s.orderRepo.GetCoachOrderDetail(ctx, coachID, orderID)
+	detail, err := s.orderRepo.GetCoachOrderDetail(ctx, coachID, orderID)
+	if err != nil {
+		return nil, err
+	}
+	s.attachClips(ctx, detail)
+	return detail, nil
 }
 
 func (s *orderService) GetStudentOrderDetail(ctx context.Context, studentID, orderID int) (*models.CoachOrderDetail, error) {
@@ -217,7 +232,19 @@ func (s *orderService) GetStudentOrderDetail(ctx context.Context, studentID, ord
 	if detail.StudentID != studentID {
 		return nil, repository.ErrOrderNotFound
 	}
+	s.attachClips(ctx, detail)
 	return detail, nil
+}
+
+// attachClips подгружает нарезанные клипы исходного видео (не критично при ошибке)
+func (s *orderService) attachClips(ctx context.Context, detail *models.CoachOrderDetail) {
+	if detail == nil {
+		return
+	}
+	clips, err := s.videoRepo.FindClipsByVideoID(ctx, detail.VideoID)
+	if err == nil {
+		detail.Clips = clips
+	}
 }
 
 func (s *orderService) UpdateOrderStatusByCoach(ctx context.Context, coachID, orderID int, status models.OrderStatus) error {
@@ -232,7 +259,7 @@ func (s *orderService) UpdateOrderStatusByCoach(ctx context.Context, coachID, or
 
 	switch status {
 	case models.OrderStatusProcessing:
-		_ = s.notificationSvc.NotifyOrderProcessing(ctx, orderID, coachID)
+		_ = s.notificationSvc.NotifyOrderProcessing(ctx, orderID, order.StudentID)
 	case models.OrderStatusCompleted:
 		_ = s.notificationSvc.NotifyOrderCompleted(ctx, orderID, order.StudentID)
 	}

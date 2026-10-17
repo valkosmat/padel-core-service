@@ -17,6 +17,8 @@ type VideoService interface {
 	ConfirmUpload(ctx context.Context, userID int, videoID int) error
 	ListUserVideos(ctx context.Context, userID int) ([]*models.Video, error)
 	GetVideoClips(ctx context.Context, userID int, videoID int) ([]*models.VideoClip, error)
+	// Trigger video processing after payment
+	TriggerProcessing(ctx context.Context, videoID int, orderID int) error
 }
 
 type videoService struct {
@@ -65,33 +67,36 @@ func (s *videoService) InitUpload(ctx context.Context, userID int, fileName stri
 }
 
 func (s *videoService) ConfirmUpload(ctx context.Context, userID int, videoID int) error {
-	fmt.Printf("=== DEBUG START ===\n")
-	fmt.Printf("Incoming VideoID: %d\n", videoID)
-	fmt.Printf("Incoming UserID (Owner): %d\n", userID)
-	// 1. Меняем статус в БД на ANALYZING
-	if err := s.repo.UpdateStatus(ctx, videoID, userID, "ANALYZING"); err != nil {
-		fmt.Printf("DB Update Error: %v\n", err)
-		fmt.Printf("=== DEBUG END ===\n")
+	// Подтверждаем загрузку - статус остается PENDING (обработка начнется после оплаты)
+	if err := s.repo.UpdateStatus(ctx, videoID, userID, "PENDING"); err != nil {
 		return fmt.Errorf("failed to confirm upload: %w", err)
 	}
+	return nil
+}
 
-	// 2. Получаем само видео из БД, чтобы узнать S3Key (вам понадобится добавить метод FindByID в video_repo)
+func (s *videoService) TriggerProcessing(ctx context.Context, videoID int, orderID int) error {
+	// 1. Меняем статус на ANALYZING
+	if err := s.repo.UpdateStatus(ctx, videoID, 0, "ANALYZING"); err != nil {
+		return fmt.Errorf("failed to update video status: %w", err)
+	}
+
+	// 2. Получаем видео для S3Key
 	video, err := s.repo.FindByID(ctx, videoID)
 	if err != nil {
 		return fmt.Errorf("failed to get video: %w", err)
 	}
 
-	// 3. Отправляем событие в Kafka
+	// 3. Отправляем событие в Kafka с orderID
 	event := broker.VideoAnalysisEvent{
 		VideoID: video.ID,
 		S3Key:   video.S3Key,
 		OwnerID: video.OwnerID,
+		OrderID: orderID,
 	}
 
 	if err := s.producer.PublishVideoReadyEvent(ctx, event); err != nil {
-		// Ошибка отправки в Kafka.
-		// В реальном проекте здесь нужен паттерн Transactional Outbox,
-		// но для начала мы просто залогируем ошибку.
+		// Откатываем статус при ошибке
+		_ = s.repo.UpdateStatus(ctx, videoID, 0, "PENDING")
 		fmt.Printf("ERROR: Failed to publish to kafka for video %d: %v\n", videoID, err)
 		return err
 	}

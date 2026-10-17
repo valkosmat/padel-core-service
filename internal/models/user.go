@@ -16,10 +16,17 @@ type User struct {
 
 // CreateUserDTO — то, что мы ожидаем от фронтенда при регистрации
 type CreateUserDTO struct {
-	Email     string `json:"email" binding:"required,email"`
-	Password  string `json:"password" binding:"required,min=6"`
-	FirstName string `json:"first_name" binding:"required"`
-	LastName  string `json:"last_name" binding:"required"`
+	Email       string   `json:"email" binding:"required,email"`
+	Password    string   `json:"password" binding:"required,min=6"`
+	FirstName   string   `json:"first_name" binding:"required"`
+	LastName    string   `json:"last_name" binding:"required"`
+	IsCoach     bool     `json:"is_coach"`
+	CoachBio    string   `json:"coach_bio"`
+	HourlyRate  float64  `json:"hourly_rate"`
+	Specialties []string `json:"specialties"`
+	Languages   []string `json:"languages"`
+	Timezone    string   `json:"timezone"`
+	CalendarURL string   `json:"calendar_url"`
 }
 
 type AuthResponse struct {
@@ -34,27 +41,27 @@ type LoginDTO struct {
 
 // CoachProfile — профиль тренера (1:1 с users)
 type CoachProfile struct {
-	UserID       int       `json:"user_id"`
-	Bio          string    `json:"bio"`
-	HourlyRate   float64   `json:"hourly_rate"`
-	AvatarURL    string    `json:"avatar_url"`
-	Specialties  []string  `json:"specialties"`
-	Languages    []string  `json:"languages"`
-	Timezone     string    `json:"timezone"`
-	CalendarURL  string    `json:"calendar_url"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	UserID      int       `json:"user_id"`
+	Bio         string    `json:"bio"`
+	HourlyRate  float64   `json:"hourly_rate"`
+	AvatarURL   string    `json:"avatar_url"`
+	Specialties []string  `json:"specialties"`
+	Languages   []string  `json:"languages"`
+	Timezone    string    `json:"timezone"`
+	CalendarURL string    `json:"calendar_url"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // CoachProfileUpdateDTO — для PATCH /coach/profile
 type CoachProfileUpdateDTO struct {
-	Bio         *string  `json:"bio"`
-	HourlyRate  *float64 `json:"hourly_rate"`
-	AvatarURL   *string  `json:"avatar_url"`
+	Bio         *string   `json:"bio"`
+	HourlyRate  *float64  `json:"hourly_rate"`
+	AvatarURL   *string   `json:"avatar_url"`
 	Specialties *[]string `json:"specialties"`
 	Languages   *[]string `json:"languages"`
-	Timezone    *string  `json:"timezone"`
-	CalendarURL *string  `json:"calendar_url"`
+	Timezone    *string   `json:"timezone"`
+	CalendarURL *string   `json:"calendar_url"`
 }
 
 // CoachPublicProfile — публичный профиль для каталога тренеров

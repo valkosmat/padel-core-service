@@ -24,6 +24,7 @@ type UserRepository interface {
 	// Coach Profile
 	GetCoachProfile(ctx context.Context, userID int) (*models.CoachProfile, error)
 	CreateCoachProfile(ctx context.Context, userID int) error
+	CreateCoachProfileWithData(ctx context.Context, profile *models.CoachProfile) error
 	UpdateCoachProfile(ctx context.Context, userID int, dto models.CoachProfileUpdateDTO) (*models.CoachProfile, error)
 	GetCoachPublicProfile(ctx context.Context, userID int) (*models.CoachPublicProfile, error)
 	ListCoaches(ctx context.Context, filters models.CoachListFilters) ([]*models.CoachPublicProfile, error)
@@ -131,7 +132,6 @@ func (r *userRepo) GetCoachProfile(ctx context.Context, userID int) (*models.Coa
 		&profile.UpdatedAt,
 	)
 	if err != nil {
-		println("DEBUG GetCoachProfile error:", err.Error(), "userID:", userID)
 		return nil, err
 	}
 	if avatarURL.Valid {
@@ -223,20 +223,27 @@ func (r *userRepo) GetCoachPublicProfile(ctx context.Context, userID int) (*mode
 	`
 	profile := &models.CoachPublicProfile{}
 	var specialtiesStr, languagesStr string
+	var avatarURL, calendarURL sql.NullString
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(
 		&profile.UserID,
 		&profile.FirstName,
 		&profile.LastName,
-		&profile.AvatarURL,
+		&avatarURL,
 		&profile.Bio,
 		&profile.HourlyRate,
 		&specialtiesStr,
 		&languagesStr,
 		&profile.Timezone,
-		&profile.CalendarURL,
+		&calendarURL,
 	)
 	if err != nil {
 		return nil, err
+	}
+	if avatarURL.Valid {
+		profile.AvatarURL = avatarURL.String
+	}
+	if calendarURL.Valid {
+		profile.CalendarURL = calendarURL.String
 	}
 	profile.Specialties = parseArray(specialtiesStr)
 	profile.Languages = parseArray(languagesStr)
@@ -253,6 +260,36 @@ func (r *userRepo) CreateCoachProfile(ctx context.Context, userID int) error {
 	`
 	var returnedID int
 	err := r.db.QueryRowContext(ctx, query, userID).Scan(&returnedID)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	return nil
+}
+
+// CreateCoachProfileWithData создает профиль тренера с данными
+func (r *userRepo) CreateCoachProfileWithData(ctx context.Context, profile *models.CoachProfile) error {
+	query := `
+		INSERT INTO coach_profiles (user_id, bio, hourly_rate, specialties, languages, timezone, calendar_url)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (user_id) DO UPDATE SET
+			bio = EXCLUDED.bio,
+			hourly_rate = EXCLUDED.hourly_rate,
+			specialties = EXCLUDED.specialties,
+			languages = EXCLUDED.languages,
+			timezone = EXCLUDED.timezone,
+			calendar_url = EXCLUDED.calendar_url
+		RETURNING user_id
+	`
+	var returnedID int
+	err := r.db.QueryRowContext(ctx, query,
+		profile.UserID,
+		profile.Bio,
+		profile.HourlyRate,
+		profile.Specialties,
+		profile.Languages,
+		profile.Timezone,
+		profile.CalendarURL,
+	).Scan(&returnedID)
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
@@ -318,7 +355,6 @@ func (r *userRepo) ListCoaches(ctx context.Context, filters models.CoachListFilt
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		println("DEBUG ListCoaches query error:", err.Error())
 		return nil, err
 	}
 	defer rows.Close()
@@ -340,7 +376,6 @@ func (r *userRepo) ListCoaches(ctx context.Context, filters models.CoachListFilt
 			&p.Timezone,
 			&calendarURL,
 		); err != nil {
-			println("DEBUG ListCoaches scan error:", err.Error())
 			return nil, err
 		}
 		if avatarURL.Valid {
@@ -353,6 +388,5 @@ func (r *userRepo) ListCoaches(ctx context.Context, filters models.CoachListFilt
 		p.Languages = parseArray(languagesStr)
 		coaches = append(coaches, p)
 	}
-	println("DEBUG ListCoaches found:", len(coaches), "coaches")
 	return coaches, rows.Err()
 }

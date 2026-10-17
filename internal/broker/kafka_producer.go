@@ -13,6 +13,7 @@ type VideoAnalysisEvent struct {
 	VideoID int    `json:"video_id"`
 	S3Key   string `json:"s3_key"`
 	OwnerID int    `json:"owner_id"`
+	OrderID int    `json:"order_id,omitempty"`
 }
 
 type EventProducer interface {

@@ -18,11 +18,12 @@ type UserService interface {
 }
 
 type userService struct {
-	repo repository.UserRepository
+	repo     repository.UserRepository
+	coachSvc CoachProfileService
 }
 
-func NewUserService(repo repository.UserRepository) UserService {
-	return &userService{repo: repo}
+func NewUserService(repo repository.UserRepository, coachSvc CoachProfileService) UserService {
+	return &userService{repo: repo, coachSvc: coachSvc}
 }
 
 func (s *userService) RegisterUser(ctx context.Context, dto models.CreateUserDTO) (*models.AuthResponse, error) {
@@ -31,10 +32,15 @@ func (s *userService) RegisterUser(ctx context.Context, dto models.CreateUserDTO
 		return nil, err
 	}
 
+	role := "STUDENT"
+	if dto.IsCoach {
+		role = "COACH"
+	}
+
 	user := &models.User{
 		Email:        dto.Email,
 		PasswordHash: string(hash),
-		Role:         "STUDENT",
+		Role:         role,
 		FirstName:    dto.FirstName,
 		LastName:     dto.LastName,
 	}
@@ -42,6 +48,22 @@ func (s *userService) RegisterUser(ctx context.Context, dto models.CreateUserDTO
 	// Сохраняем в БД
 	if err := s.repo.Create(ctx, user); err != nil {
 		return nil, err
+	}
+
+	// Если это тренер — создаем профиль тренера
+	if dto.IsCoach {
+		coachProfile := &models.CoachProfile{
+			UserID:      user.ID,
+			Bio:         dto.CoachBio,
+			HourlyRate:  dto.HourlyRate,
+			Specialties: dto.Specialties,
+			Languages:   dto.Languages,
+			Timezone:    dto.Timezone,
+			CalendarURL: dto.CalendarURL,
+		}
+		if err := s.coachSvc.CreateCoachProfile(ctx, coachProfile); err != nil {
+			return nil, err
+		}
 	}
 
 	// Генерируем JWT токен

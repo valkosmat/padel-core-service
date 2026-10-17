@@ -58,10 +58,10 @@ func main() {
 	videoHandler := handler.NewVideoHandler(videoService)
 
 	userRepo := repository.NewUserRepository(database)
-	userService := service.NewUserService(userRepo)
+	coachProfileService := service.NewCoachProfileService(userRepo)
+	userService := service.NewUserService(userRepo, coachProfileService)
 	userHandler := handler.NewUserHandler(userService)
 
-	coachProfileService := service.NewCoachProfileService(userRepo)
 	coachProfileHandler := handler.NewCoachProfileHandler(coachProfileService)
 
 	orderService := service.NewOrderService(
@@ -69,6 +69,7 @@ func main() {
 		videoRepo,
 		userRepo,
 		service.NewNotificationService(repository.NewNotificationRepository(database)),
+		videoService,
 	)
 	orderHandler := handler.NewOrderHandler(orderService)
 
