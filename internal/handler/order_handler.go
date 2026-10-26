@@ -2,8 +2,10 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"padel-core-service/internal/middleware"
 	"padel-core-service/internal/models"
@@ -232,4 +234,155 @@ func (h *OrderHandler) UploadAnalysis(c *gin.Context) {
 	}
 
 	c.Status(http.StatusOK)
+}
+
+func (h *OrderHandler) CreateClipComment(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+	clipID, err := parseID64Param(c, "clipId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid clip ID"})
+		return
+	}
+
+	var dto models.CreateClipCommentDTO
+	if err := c.ShouldBindJSON(&dto); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "details": err.Error()})
+		return
+	}
+
+	comment, err := h.service.CreateClipComment(c.Request.Context(), userID, orderID, clipID, dto)
+	if err != nil {
+		respondClipCommentError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{"comment": comment})
+}
+
+func (h *OrderHandler) GetCoachClipComments(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+	clipID, err := parseID64Param(c, "clipId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid clip ID"})
+		return
+	}
+
+	comments, err := h.service.GetCoachClipComments(c.Request.Context(), userID, orderID, clipID)
+	if err != nil {
+		respondClipCommentError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"comments": comments})
+}
+
+func (h *OrderHandler) GetStudentClipComments(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+	clipID, err := parseID64Param(c, "clipId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid clip ID"})
+		return
+	}
+
+	comments, err := h.service.GetStudentClipComments(c.Request.Context(), userID, orderID, clipID)
+	if err != nil {
+		respondClipCommentError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"comments": comments})
+}
+
+func (h *OrderHandler) UpdateClipComment(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+	clipID, err := parseID64Param(c, "clipId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid clip ID"})
+		return
+	}
+	commentID, err := parseID64Param(c, "commentId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid comment ID"})
+		return
+	}
+
+	var dto models.UpdateClipCommentDTO
+	if err := c.ShouldBindJSON(&dto); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request", "details": err.Error()})
+		return
+	}
+
+	if err := h.service.UpdateClipComment(c.Request.Context(), userID, orderID, clipID, commentID, dto); err != nil {
+		respondClipCommentError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "comment updated"})
+}
+
+func (h *OrderHandler) DeleteClipComment(c *gin.Context) {
+	userID := c.MustGet(middleware.UserIDKey).(int)
+	orderID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid order ID"})
+		return
+	}
+	clipID, err := parseID64Param(c, "clipId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid clip ID"})
+		return
+	}
+	commentID, err := parseID64Param(c, "commentId")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid comment ID"})
+		return
+	}
+
+	if err := h.service.DeleteClipComment(c.Request.Context(), userID, orderID, clipID, commentID); err != nil {
+		respondClipCommentError(c, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "comment deleted"})
+}
+
+func respondClipCommentError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrOrderNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "order not found"})
+	case errors.Is(err, service.ErrClipNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "clip not found"})
+	case errors.Is(err, service.ErrClipCommentNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "comment not found"})
+	case errors.Is(err, service.ErrForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+	case errors.Is(err, service.ErrEmptyComment):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "comment text is empty"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process comment"})
+	}
+}
+
+func parseID64Param(c *gin.Context, key string) (int64, error) {
+	return strconv.ParseInt(c.Param(key), 10, 64)
 }

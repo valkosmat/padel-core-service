@@ -6,19 +6,24 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strings"
 
 	"padel-core-service/internal/models"
 	"padel-core-service/internal/repository"
 )
 
 var (
-	ErrVideoNotOwned = errors.New("video not owned by student")
-	ErrCoachNotFound = errors.New("coach not found")
-	ErrVideoNotReady = errors.New("video not ready for analysis")
-	ErrOrderExists   = errors.New("order already exists for this video and coach")
-	ErrInvalidAmount = errors.New("invalid amount")
-	ErrPaymentFailed = errors.New("payment failed")
-	ErrOrderNotFound = errors.New("order not found")
+	ErrVideoNotOwned       = errors.New("video not owned by student")
+	ErrCoachNotFound       = errors.New("coach not found")
+	ErrVideoNotReady       = errors.New("video not ready for analysis")
+	ErrOrderExists         = errors.New("order already exists for this video and coach")
+	ErrInvalidAmount       = errors.New("invalid amount")
+	ErrPaymentFailed       = errors.New("payment failed")
+	ErrOrderNotFound       = errors.New("order not found")
+	ErrForbidden           = errors.New("forbidden")
+	ErrClipNotFound        = errors.New("clip not found")
+	ErrClipCommentNotFound = errors.New("clip comment not found")
+	ErrEmptyComment        = errors.New("comment text is empty")
 )
 
 type OrderService interface {
@@ -35,12 +40,19 @@ type OrderService interface {
 	UploadAnalysis(ctx context.Context, coachID, orderID int, dto models.CoachUploadAnalysisDTO) error
 	// Student Analysis View
 	GetStudentOrderDetail(ctx context.Context, studentID, orderID int) (*models.CoachOrderDetail, error)
+	// Per-clip comments
+	CreateClipComment(ctx context.Context, coachID, orderID int, clipID int64, dto models.CreateClipCommentDTO) (*models.ClipComment, error)
+	GetCoachClipComments(ctx context.Context, coachID, orderID int, clipID int64) ([]*models.ClipComment, error)
+	GetStudentClipComments(ctx context.Context, studentID, orderID int, clipID int64) ([]*models.ClipComment, error)
+	UpdateClipComment(ctx context.Context, coachID, orderID int, clipID, commentID int64, dto models.UpdateClipCommentDTO) error
+	DeleteClipComment(ctx context.Context, coachID, orderID int, clipID, commentID int64) error
 }
 
 type orderService struct {
 	orderRepo       repository.OrderRepository
 	videoRepo       repository.VideoRepository
 	userRepo        repository.UserRepository
+	commentRepo     repository.ClipCommentRepository
 	notificationSvc NotificationService
 	videoSvc        VideoService
 }
@@ -51,11 +63,13 @@ func NewOrderService(
 	userRepo repository.UserRepository,
 	notificationSvc NotificationService,
 	videoSvc VideoService,
+	commentRepo repository.ClipCommentRepository,
 ) OrderService {
 	return &orderService{
 		orderRepo:       orderRepo,
 		videoRepo:       videoRepo,
 		userRepo:        userRepo,
+		commentRepo:     commentRepo,
 		notificationSvc: notificationSvc,
 		videoSvc:        videoSvc,
 	}
@@ -279,5 +293,153 @@ func (s *orderService) UploadAnalysis(ctx context.Context, coachID, orderID int,
 
 	// Notify student that analysis is completed
 	_ = s.notificationSvc.NotifyOrderCompleted(ctx, orderID, order.StudentID)
+	return nil
+}
+
+func (s *orderService) CreateClipComment(ctx context.Context, coachID, orderID int, clipID int64, dto models.CreateClipCommentDTO) (*models.ClipComment, error) {
+	if _, err := s.verifyCoachClip(ctx, coachID, orderID, clipID); err != nil {
+		return nil, err
+	}
+
+	text := strings.TrimSpace(dto.Text)
+	if text == "" {
+		return nil, ErrEmptyComment
+	}
+
+	timeSeconds := dto.TimeSeconds
+	if timeSeconds < 0 {
+		timeSeconds = 0
+	}
+
+	comment := &models.ClipComment{
+		ClipID:      clipID,
+		CoachID:     coachID,
+		TimeSeconds: timeSeconds,
+		Text:        text,
+		Type:        "text",
+	}
+	if err := s.commentRepo.CreateClipComment(ctx, comment); err != nil {
+		return nil, err
+	}
+	return comment, nil
+}
+
+func (s *orderService) GetCoachClipComments(ctx context.Context, coachID, orderID int, clipID int64) ([]*models.ClipComment, error) {
+	if _, err := s.verifyCoachClip(ctx, coachID, orderID, clipID); err != nil {
+		return nil, err
+	}
+	return s.commentRepo.GetCommentsByClipID(ctx, clipID)
+}
+
+func (s *orderService) GetStudentClipComments(ctx context.Context, studentID, orderID int, clipID int64) ([]*models.ClipComment, error) {
+	if _, err := s.verifyStudentClip(ctx, studentID, orderID, clipID); err != nil {
+		return nil, err
+	}
+	return s.commentRepo.GetCommentsByClipID(ctx, clipID)
+}
+
+func (s *orderService) UpdateClipComment(ctx context.Context, coachID, orderID int, clipID, commentID int64, dto models.UpdateClipCommentDTO) error {
+	if _, err := s.verifyCoachClip(ctx, coachID, orderID, clipID); err != nil {
+		return err
+	}
+
+	comment, err := s.commentRepo.GetCommentByID(ctx, commentID)
+	if err != nil {
+		if errors.Is(err, repository.ErrClipCommentNotFound) {
+			return ErrClipCommentNotFound
+		}
+		return err
+	}
+	if comment.ClipID != clipID {
+		return ErrClipCommentNotFound
+	}
+	if comment.CoachID != coachID {
+		return ErrForbidden
+	}
+
+	text := strings.TrimSpace(dto.Text)
+	if text == "" {
+		return ErrEmptyComment
+	}
+
+	if err := s.commentRepo.UpdateClipComment(ctx, commentID, coachID, text); err != nil {
+		if errors.Is(err, repository.ErrClipCommentNotFound) {
+			return ErrClipCommentNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *orderService) DeleteClipComment(ctx context.Context, coachID, orderID int, clipID, commentID int64) error {
+	if _, err := s.verifyCoachClip(ctx, coachID, orderID, clipID); err != nil {
+		return err
+	}
+
+	comment, err := s.commentRepo.GetCommentByID(ctx, commentID)
+	if err != nil {
+		if errors.Is(err, repository.ErrClipCommentNotFound) {
+			return ErrClipCommentNotFound
+		}
+		return err
+	}
+	if comment.ClipID != clipID {
+		return ErrClipCommentNotFound
+	}
+	if comment.CoachID != coachID {
+		return ErrForbidden
+	}
+
+	if err := s.commentRepo.DeleteClipComment(ctx, commentID, coachID); err != nil {
+		if errors.Is(err, repository.ErrClipCommentNotFound) {
+			return ErrClipCommentNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *orderService) verifyCoachClip(ctx context.Context, coachID, orderID int, clipID int64) (*models.Order, error) {
+	order, err := s.orderRepo.GetByID(ctx, orderID)
+	if err != nil {
+		if errors.Is(err, repository.ErrOrderNotFound) {
+			return nil, ErrOrderNotFound
+		}
+		return nil, err
+	}
+	if order.CoachID != coachID {
+		return nil, ErrForbidden
+	}
+	if err := s.checkClipBelongsToOrder(ctx, order, clipID); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+func (s *orderService) verifyStudentClip(ctx context.Context, studentID, orderID int, clipID int64) (*models.Order, error) {
+	order, err := s.orderRepo.GetByID(ctx, orderID)
+	if err != nil {
+		if errors.Is(err, repository.ErrOrderNotFound) {
+			return nil, ErrOrderNotFound
+		}
+		return nil, err
+	}
+	if order.StudentID != studentID {
+		return nil, ErrForbidden
+	}
+	if err := s.checkClipBelongsToOrder(ctx, order, clipID); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+func (s *orderService) checkClipBelongsToOrder(ctx context.Context, order *models.Order, clipID int64) error {
+	clip, err := s.videoRepo.FindClipByID(ctx, int(clipID))
+	if err != nil {
+		return ErrClipNotFound
+	}
+	if clip.ParentVideoID != order.VideoID {
+		return ErrClipNotFound
+	}
 	return nil
 }

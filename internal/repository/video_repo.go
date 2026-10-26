@@ -12,6 +12,7 @@ type VideoRepository interface {
 	FindByID(ctx context.Context, id int) (*models.Video, error)
 	FindByOwner(ctx context.Context, ownerID int) ([]*models.Video, error)
 	FindClipsByVideoID(ctx context.Context, videoID int) ([]*models.VideoClip, error)
+	FindClipByID(ctx context.Context, id int) (*models.VideoClip, error)
 }
 
 type videoRepo struct {
@@ -93,6 +94,32 @@ func (r *videoRepo) FindByOwner(ctx context.Context, ownerID int) ([]*models.Vid
 		videos = append(videos, video)
 	}
 	return videos, rows.Err()
+}
+
+func (r *videoRepo) FindClipByID(ctx context.Context, id int) (*models.VideoClip, error) {
+	query := `
+		SELECT id, parent_video_id, s3_key, start_time_seconds, end_time_seconds, clip_type, created_at
+		FROM video_clips
+		WHERE id = $1
+	`
+	clip := &models.VideoClip{}
+	var clipType sql.NullString
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&clip.ID,
+		&clip.ParentVideoID,
+		&clip.S3Key,
+		&clip.StartTimeSeconds,
+		&clip.EndTimeSeconds,
+		&clipType,
+		&clip.CreatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if clipType.Valid {
+		clip.ClipType = clipType.String
+	}
+	return clip, nil
 }
 
 func (r *videoRepo) FindClipsByVideoID(ctx context.Context, videoID int) ([]*models.VideoClip, error) {

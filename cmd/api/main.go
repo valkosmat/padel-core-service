@@ -70,6 +70,7 @@ func main() {
 		userRepo,
 		service.NewNotificationService(repository.NewNotificationRepository(database)),
 		videoService,
+		repository.NewClipCommentRepository(database),
 	)
 	orderHandler := handler.NewOrderHandler(orderService)
 
@@ -108,12 +109,17 @@ func main() {
 		protectedAPI.GET("/orders", orderHandler.GetMyOrders)
 		protectedAPI.GET("/orders/:id", orderHandler.GetOrder)
 		protectedAPI.GET("/orders/:id/analysis", orderHandler.GetStudentOrderDetail)
+		protectedAPI.GET("/orders/:id/clips/:clipId/comments", orderHandler.GetStudentClipComments)
 		protectedAPI.GET("/coach/orders", orderHandler.GetCoachOrders)
 
 		// Coach Dashboard
 		protectedAPI.GET("/coach/orders/:id", orderHandler.GetCoachOrderDetail)
 		protectedAPI.PATCH("/coach/orders/:id/status", orderHandler.UpdateOrderStatusByCoach)
 		protectedAPI.POST("/coach/orders/:id/analysis", orderHandler.UploadAnalysis)
+		protectedAPI.POST("/coach/orders/:id/clips/:clipId/comments", orderHandler.CreateClipComment)
+		protectedAPI.GET("/coach/orders/:id/clips/:clipId/comments", orderHandler.GetCoachClipComments)
+		protectedAPI.PUT("/coach/orders/:id/clips/:clipId/comments/:commentId", orderHandler.UpdateClipComment)
+		protectedAPI.DELETE("/coach/orders/:id/clips/:clipId/comments/:commentId", orderHandler.DeleteClipComment)
 
 		// В будущем сюда же добавятся:
 		// protectedAPI.POST("/videos", videoHandler.CreateVideo)
