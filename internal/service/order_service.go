@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -24,6 +25,7 @@ var (
 	ErrClipNotFound        = errors.New("clip not found")
 	ErrClipCommentNotFound = errors.New("clip comment not found")
 	ErrEmptyComment        = errors.New("comment text is empty")
+	ErrInvalidAnnotation   = errors.New("invalid annotation payload")
 )
 
 type OrderService interface {
@@ -301,9 +303,30 @@ func (s *orderService) CreateClipComment(ctx context.Context, coachID, orderID i
 		return nil, err
 	}
 
+	commentType := strings.ToLower(strings.TrimSpace(dto.Type))
+	if commentType == "" {
+		commentType = "text"
+	}
+
 	text := strings.TrimSpace(dto.Text)
-	if text == "" {
-		return nil, ErrEmptyComment
+	var payload json.RawMessage
+
+	switch commentType {
+	case "text":
+		if text == "" {
+			return nil, ErrEmptyComment
+		}
+	case "annotation":
+		validated, err := validateAnnotationPayload(dto.Payload)
+		if err != nil {
+			return nil, err
+		}
+		payload = validated
+		if text == "" {
+			text = "Разметка"
+		}
+	default:
+		return nil, ErrInvalidAnnotation
 	}
 
 	timeSeconds := dto.TimeSeconds
@@ -316,7 +339,8 @@ func (s *orderService) CreateClipComment(ctx context.Context, coachID, orderID i
 		CoachID:     coachID,
 		TimeSeconds: timeSeconds,
 		Text:        text,
-		Type:        "text",
+		Type:        commentType,
+		Payload:     payload,
 	}
 	if err := s.commentRepo.CreateClipComment(ctx, comment); err != nil {
 		return nil, err
@@ -442,4 +466,66 @@ func (s *orderService) checkClipBelongsToOrder(ctx context.Context, order *model
 		return ErrClipNotFound
 	}
 	return nil
+}
+
+const (
+	maxAnnotationItems   = 200
+	maxAnnotationBytes   = 64 * 1024
+	maxAnnotationTextLen = 500
+	maxAnnotationWidth   = 0.5
+)
+
+// validateAnnotationPayload проверяет структуру разметки и нормализует её для хранения.
+func validateAnnotationPayload(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || len(raw) > maxAnnotationBytes {
+		return nil, ErrInvalidAnnotation
+	}
+
+	var payload models.AnnotationPayload
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, ErrInvalidAnnotation
+	}
+	if len(payload.Items) == 0 || len(payload.Items) > maxAnnotationItems {
+		return nil, ErrInvalidAnnotation
+	}
+
+	for _, item := range payload.Items {
+		if item.Width < 0 || item.Width > maxAnnotationWidth {
+			return nil, ErrInvalidAnnotation
+		}
+		switch item.Tool {
+		case "arrow", "rect":
+			if !validPoint(item.From) || !validPoint(item.To) {
+				return nil, ErrInvalidAnnotation
+			}
+		case "free":
+			if len(item.Points) < 2 {
+				return nil, ErrInvalidAnnotation
+			}
+			for _, p := range item.Points {
+				if !validPoint(p) {
+					return nil, ErrInvalidAnnotation
+				}
+			}
+		case "text":
+			if !validPoint(item.At) || strings.TrimSpace(item.Text) == "" || len(item.Text) > maxAnnotationTextLen {
+				return nil, ErrInvalidAnnotation
+			}
+		default:
+			return nil, ErrInvalidAnnotation
+		}
+	}
+
+	normalized, err := json.Marshal(payload)
+	if err != nil {
+		return nil, ErrInvalidAnnotation
+	}
+	return normalized, nil
+}
+
+func validPoint(p []float64) bool {
+	if len(p) != 2 {
+		return false
+	}
+	return p[0] >= 0 && p[0] <= 1 && p[1] >= 0 && p[1] <= 1
 }

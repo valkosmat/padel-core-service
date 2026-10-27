@@ -378,6 +378,8 @@ func respondClipCommentError(c *gin.Context, err error) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
 	case errors.Is(err, service.ErrEmptyComment):
 		c.JSON(http.StatusBadRequest, gin.H{"error": "comment text is empty"})
+	case errors.Is(err, service.ErrInvalidAnnotation):
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid annotation payload"})
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process comment"})
 	}

@@ -27,7 +27,7 @@ func NewClipCommentRepository(db *sql.DB) ClipCommentRepository {
 }
 
 const clipCommentSelect = `
-	SELECT c.id, c.clip_id, c.coach_id, c.time_seconds, c.text, c.type,
+	SELECT c.id, c.clip_id, c.coach_id, c.time_seconds, c.text, c.type, c.payload,
 	       c.created_at, c.updated_at, u.first_name, u.last_name
 	FROM clip_comments c
 	JOIN users u ON u.id = c.coach_id
@@ -38,6 +38,7 @@ func scanClipComment(scanner interface {
 }) (*models.ClipComment, error) {
 	comment := &models.ClipComment{}
 	var firstName, lastName sql.NullString
+	var payload []byte
 	if err := scanner.Scan(
 		&comment.ID,
 		&comment.ClipID,
@@ -45,12 +46,16 @@ func scanClipComment(scanner interface {
 		&comment.TimeSeconds,
 		&comment.Text,
 		&comment.Type,
+		&payload,
 		&comment.CreatedAt,
 		&comment.UpdatedAt,
 		&firstName,
 		&lastName,
 	); err != nil {
 		return nil, err
+	}
+	if len(payload) > 0 {
+		comment.Payload = payload
 	}
 	if firstName.Valid && lastName.Valid {
 		comment.CoachName = firstName.String + " " + lastName.String
@@ -64,16 +69,21 @@ func scanClipComment(scanner interface {
 
 func (r *clipCommentRepo) CreateClipComment(ctx context.Context, comment *models.ClipComment) error {
 	query := `
-		INSERT INTO clip_comments (clip_id, coach_id, time_seconds, text, type)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO clip_comments (clip_id, coach_id, time_seconds, text, type, payload)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, created_at, updated_at
 	`
+	var payload any
+	if len(comment.Payload) > 0 {
+		payload = string(comment.Payload)
+	}
 	return r.db.QueryRowContext(ctx, query,
 		comment.ClipID,
 		comment.CoachID,
 		comment.TimeSeconds,
 		comment.Text,
 		comment.Type,
+		payload,
 	).Scan(&comment.ID, &comment.CreatedAt, &comment.UpdatedAt)
 }
 
