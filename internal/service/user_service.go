@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
+
 	"padel-core-service/internal/auth"
 	"padel-core-service/internal/models"
 	"padel-core-service/internal/repository"
@@ -18,12 +20,11 @@ type UserService interface {
 }
 
 type userService struct {
-	repo     repository.UserRepository
-	coachSvc CoachProfileService
+	repo repository.UserRepository
 }
 
-func NewUserService(repo repository.UserRepository, coachSvc CoachProfileService) UserService {
-	return &userService{repo: repo, coachSvc: coachSvc}
+func NewUserService(repo repository.UserRepository) UserService {
+	return &userService{repo: repo}
 }
 
 func (s *userService) RegisterUser(ctx context.Context, dto models.CreateUserDTO) (*models.AuthResponse, error) {
@@ -32,38 +33,19 @@ func (s *userService) RegisterUser(ctx context.Context, dto models.CreateUserDTO
 		return nil, err
 	}
 
-	role := "STUDENT"
-	if dto.IsCoach {
-		role = "COACH"
-	}
-
 	user := &models.User{
-		Email:        dto.Email,
+		Email:        strings.ToLower(strings.TrimSpace(dto.Email)),
 		PasswordHash: string(hash),
-		Role:         role,
+		Role:         "STUDENT",
+		Status:       models.UserStatusActive,
 		FirstName:    dto.FirstName,
 		LastName:     dto.LastName,
 	}
 
-	// Сохраняем в БД
+	// Самостоятельная регистрация создаёт только студента.
+	// Роль COACH выдаётся исключительно через одобренную заявку и инвайт.
 	if err := s.repo.Create(ctx, user); err != nil {
 		return nil, err
-	}
-
-	// Если это тренер — создаем профиль тренера
-	if dto.IsCoach {
-		coachProfile := &models.CoachProfile{
-			UserID:      user.ID,
-			Bio:         dto.CoachBio,
-			HourlyRate:  dto.HourlyRate,
-			Specialties: dto.Specialties,
-			Languages:   dto.Languages,
-			Timezone:    dto.Timezone,
-			CalendarURL: dto.CalendarURL,
-		}
-		if err := s.coachSvc.CreateCoachProfile(ctx, coachProfile); err != nil {
-			return nil, err
-		}
 	}
 
 	// Генерируем JWT токен
@@ -81,7 +63,7 @@ func (s *userService) RegisterUser(ctx context.Context, dto models.CreateUserDTO
 
 func (s *userService) LoginUser(ctx context.Context, dto models.LoginDTO) (*models.AuthResponse, error) {
 	// 1. Ищем пользователя в БД
-	user, err := s.repo.FindByEmail(ctx, dto.Email)
+	user, err := s.repo.FindByEmail(ctx, strings.TrimSpace(dto.Email))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, errors.New("invalid email or password") // Безопасная ошибка для клиента
@@ -93,6 +75,9 @@ func (s *userService) LoginUser(ctx context.Context, dto models.LoginDTO) (*mode
 	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(dto.Password))
 	if err != nil {
 		return nil, errors.New("invalid email or password")
+	}
+	if user.Status == models.UserStatusSuspended {
+		return nil, errors.New("account suspended")
 	}
 
 	// 3. Генерируем новый токен

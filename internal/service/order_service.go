@@ -94,7 +94,7 @@ func (s *orderService) CreateOrder(ctx context.Context, studentID int, dto model
 	if err != nil {
 		return nil, ErrCoachNotFound
 	}
-	if coach.Role != "COACH" {
+	if coach.Role != "COACH" || coach.Status != models.UserStatusActive {
 		return nil, ErrCoachNotFound
 	}
 

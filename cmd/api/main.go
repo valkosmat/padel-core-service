@@ -2,12 +2,11 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"padel-core-service/internal/broker"
 	"padel-core-service/internal/config"
+	"padel-core-service/internal/email"
 	"padel-core-service/internal/handler"
 	"padel-core-service/internal/middleware"
 	"padel-core-service/internal/repository"
@@ -21,20 +20,6 @@ import (
 
 func main() {
 	cfg := config.Load()
-	dsn := os.Getenv("DATABASE_URL")
-	if dsn == "" {
-		dsn = "postgres://postgres:postgres@localhost:5432/padel?sslmode=disable"
-	}
-	dbHost := getEnv("DB_HOST", "localhost")
-	dbPort := getEnv("DB_PORT", "5432")
-	dbUser := getEnv("DB_USER", "padel_user")
-	dbPassword := getEnv("DB_PASSWORD", "padel_password") // Тот, что в docker-compose.yml для postgres
-	dbName := getEnv("DB_NAME", "padel_db")
-
-	dsn = fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
-		dbUser, dbPassword, dbHost, dbPort, dbName,
-	)
-	dsn = "postgres://padel_user:padel_password@postgres-db:5432/padel_db?sslmode=disable"
 
 	// Инициализируем БД и накатываем миграции
 	database, err := db.InitDB(cfg.DatabaseDSN)
@@ -59,8 +44,12 @@ func main() {
 
 	userRepo := repository.NewUserRepository(database)
 	coachProfileService := service.NewCoachProfileService(userRepo)
-	userService := service.NewUserService(userRepo, coachProfileService)
+	userService := service.NewUserService(userRepo)
 	userHandler := handler.NewUserHandler(userService)
+
+	if err := service.BootstrapAdmin(context.Background(), userRepo, cfg.AdminBootstrapEmail, cfg.AdminBootstrapPassword); err != nil {
+		log.Printf("admin bootstrap failed: %v", err)
+	}
 
 	coachProfileHandler := handler.NewCoachProfileHandler(coachProfileService)
 
@@ -77,6 +66,43 @@ func main() {
 	notificationService := service.NewNotificationService(repository.NewNotificationRepository(database))
 	notificationHandler := handler.NewNotificationHandler(notificationService)
 
+	docsStorage, err := storage.NewS3Service(context.Background(), cfg.CoachDocsBucket)
+	if err != nil {
+		log.Fatalf("Failed to initialize coach docs storage: %v", err)
+	}
+	if err := docsStorage.EnsureBucket(context.Background()); err != nil {
+		log.Printf("warning: failed to ensure coach docs bucket: %v", err)
+	}
+
+	onboardingRepo := repository.NewCoachOnboardingRepository(database)
+	onboardingService := service.NewCoachOnboardingService(
+		onboardingRepo,
+		userRepo,
+		docsStorage,
+		cfg.PublicBaseURL,
+		cfg.InviteTTLHours,
+		cfg.ConsentVersion,
+		cfg.CoachDocsMaxFiles,
+		cfg.CoachDocsMaxBytes,
+	)
+	onboardingHandler := handler.NewCoachOnboardingHandler(onboardingService)
+
+	emailSender, err := email.NewSender(email.Config{
+		Mode: cfg.EmailMode,
+		Host: cfg.SMTPHost,
+		Port: cfg.SMTPPort,
+		User: cfg.SMTPUser,
+		Pass: cfg.SMTPPass,
+		From: cfg.SMTPFrom,
+		TLS:  cfg.SMTPTLS,
+	})
+	if err != nil {
+		log.Fatalf("failed to initialize email sender: %v", err)
+	}
+	if cfg.EmailWorkers {
+		service.NewEmailOutboxService(onboardingRepo, emailSender).Start(context.Background())
+	}
+
 	r := gin.Default()
 
 	// 2. Регистрируем эндпоинт
@@ -84,6 +110,13 @@ func main() {
 	{
 		api.POST("/register", userHandler.Register)
 		api.POST("/login", userHandler.Login)
+		api.POST("/coach-applications", onboardingHandler.CreateApplication)
+		api.GET("/coach-applications/:token", onboardingHandler.GetApplication)
+		api.POST("/coach-applications/:token/withdraw", onboardingHandler.Withdraw)
+		api.POST("/coach-applications/:token/reapply", onboardingHandler.Reapply)
+		api.POST("/coach-applications/:token/documents/presign", onboardingHandler.PresignDocument)
+		api.POST("/coach-applications/:token/documents/confirm", onboardingHandler.ConfirmDocument)
+		api.POST("/coach-invites/accept", onboardingHandler.AcceptInvite)
 	}
 
 	r.GET("/health", func(c *gin.Context) {
@@ -92,6 +125,7 @@ func main() {
 
 	protectedAPI := r.Group("/api/v1")
 	protectedAPI.Use(middleware.RequireAuth())
+	protectedAPI.Use(middleware.RequireActiveUser(userRepo))
 	{
 		// Этот эндпоинт теперь защищен. Если X-User-ID нет, до GetMe запрос не дойдет
 		protectedAPI.GET("/users/me", userHandler.GetMe)
@@ -126,6 +160,21 @@ func main() {
 		// protectedAPI.GET("/orders", orderHandler.GetMyOrders)
 	}
 
+	adminAPI := protectedAPI.Group("/admin")
+	adminAPI.Use(middleware.RequireRole("ADMIN"))
+	{
+		adminAPI.GET("/coach-applications", onboardingHandler.ListApplications)
+		adminAPI.GET("/coach-applications/:id", onboardingHandler.GetApplicationDetail)
+		adminAPI.PATCH("/coach-applications/:id", onboardingHandler.UpdateApplication)
+		adminAPI.POST("/coach-applications/:id/approve", onboardingHandler.Approve)
+		adminAPI.POST("/coach-applications/:id/reject", onboardingHandler.Reject)
+		adminAPI.POST("/coach-applications/:id/invite/resend", onboardingHandler.ResendInvite)
+		adminAPI.POST("/coach-applications/:id/invite/revoke", onboardingHandler.RevokeInvite)
+		adminAPI.GET("/coach-applications/:id/documents/:docId/url", onboardingHandler.GetDocumentURL)
+		adminAPI.GET("/coaches", onboardingHandler.ListCoaches)
+		adminAPI.PATCH("/coaches/:id/status", onboardingHandler.UpdateCoachStatus)
+	}
+
 	// Публичные маршруты каталога тренеров (не требуют авторизации тренера, но нужна аутентификация пользователя)
 	publicCoaches := r.Group("/api/v1")
 	publicCoaches.Use(middleware.RequireAuth())
@@ -149,11 +198,4 @@ func main() {
 	if err := r.Run(":8080"); err != nil {
 		log.Fatalf("failed to run server: %v", err)
 	}
-}
-
-func getEnv(key, fallback string) string {
-	if value, exists := os.LookupEnv(key); exists {
-		return value
-	}
-	return fallback
 }

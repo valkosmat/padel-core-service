@@ -40,9 +40,9 @@ func NewUserRepository(db *sql.DB) UserRepository {
 
 func (r *userRepo) Create(ctx context.Context, user *models.User) error {
 	query := `
-		INSERT INTO users (email, password_hash, role, first_name, last_name) 
-		VALUES ($1, $2, $3, $4, $5) 
-		RETURNING id, created_at, updated_at
+		INSERT INTO users (email, password_hash, role, status, first_name, last_name)
+		VALUES ($1, $2, $3, 'ACTIVE', $4, $5)
+		RETURNING id, status, created_at, updated_at
 	`
 
 	// Используем QueryRowContext для поддержки таймаутов от API
@@ -52,7 +52,7 @@ func (r *userRepo) Create(ctx context.Context, user *models.User) error {
 		user.Role,
 		user.FirstName,
 		user.LastName,
-	).Scan(&user.ID, &user.CreatedAt, &user.UpdatedAt)
+	).Scan(&user.ID, &user.Status, &user.CreatedAt, &user.UpdatedAt)
 
 	// Email уже есть в БД (unique constraint users_email_key)
 	var pgErr *pgconn.PgError
@@ -65,9 +65,9 @@ func (r *userRepo) Create(ctx context.Context, user *models.User) error {
 
 func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User, error) {
 	query := `
-		SELECT id, email, password_hash, role, first_name, last_name, created_at, updated_at 
-		FROM users 
-		WHERE email = $1
+		SELECT id, email, password_hash, role, status, first_name, last_name, created_at, updated_at
+		FROM users
+		WHERE LOWER(email) = LOWER($1)
 	`
 	user := &models.User{}
 	err := r.db.QueryRowContext(ctx, query, email).Scan(
@@ -75,6 +75,7 @@ func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User,
 		&user.Email,
 		&user.PasswordHash,
 		&user.Role,
+		&user.Status,
 		&user.FirstName,
 		&user.LastName,
 		&user.CreatedAt,
@@ -88,8 +89,8 @@ func (r *userRepo) FindByEmail(ctx context.Context, email string) (*models.User,
 
 func (r *userRepo) FindByID(ctx context.Context, id int) (*models.User, error) {
 	query := `
-		SELECT id, email, password_hash, role, first_name, last_name, created_at, updated_at 
-		FROM users 
+		SELECT id, email, password_hash, role, status, first_name, last_name, created_at, updated_at
+		FROM users
 		WHERE id = $1
 	`
 	user := &models.User{}
@@ -98,6 +99,7 @@ func (r *userRepo) FindByID(ctx context.Context, id int) (*models.User, error) {
 		&user.Email,
 		&user.PasswordHash,
 		&user.Role,
+		&user.Status,
 		&user.FirstName,
 		&user.LastName,
 		&user.CreatedAt,
@@ -219,7 +221,7 @@ func (r *userRepo) GetCoachPublicProfile(ctx context.Context, userID int) (*mode
 		SELECT u.id, u.first_name, u.last_name, cp.avatar_url, cp.bio, cp.hourly_rate, cp.specialties, cp.languages, cp.timezone, cp.calendar_url
 		FROM users u
 		JOIN coach_profiles cp ON cp.user_id = u.id
-		WHERE u.id = $1 AND u.role = 'COACH'
+		WHERE u.id = $1 AND u.role = 'COACH' AND u.status = 'ACTIVE'
 	`
 	profile := &models.CoachPublicProfile{}
 	var specialtiesStr, languagesStr string
@@ -298,7 +300,7 @@ func (r *userRepo) CreateCoachProfileWithData(ctx context.Context, profile *mode
 
 // ListCoaches возвращает список тренеров для каталога с фильтрами и поиском
 func (r *userRepo) ListCoaches(ctx context.Context, filters models.CoachListFilters) ([]*models.CoachPublicProfile, error) {
-	conditions := []string{"u.role = 'COACH'"}
+	conditions := []string{"u.role = 'COACH'", "u.status = 'ACTIVE'"}
 	args := []interface{}{}
 	argPos := 1
 
