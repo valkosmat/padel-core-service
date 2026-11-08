@@ -4,6 +4,12 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"padel-core-service/db"
 	"padel-core-service/internal/broker"
 	"padel-core-service/internal/config"
 	"padel-core-service/internal/email"
@@ -13,23 +19,20 @@ import (
 	"padel-core-service/internal/service"
 	"padel-core-service/internal/storage"
 
-	"padel-core-service/db"
-
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
 	cfg := config.Load()
 
-	// Инициализируем БД и накатываем миграции
-	database, err := db.InitDB(cfg.DatabaseDSN)
+	// Инициализируем БД и, при необходимости, накатываем миграции
+	database, err := db.InitDBWithOptions(cfg.DatabaseDSN, cfg.AutoMigrate)
 	if err != nil {
 		log.Fatalf("failed to connect to db: %v", err)
 	}
 	defer database.Close()
 
-	bucketName := "padel-video-bucket"
-	s3Service, err := storage.NewS3Service(context.Background(), bucketName)
+	s3Service, err := storage.NewS3Service(context.Background(), cfg.VideoBucket)
 	if err != nil {
 		log.Fatalf("Failed to initialize S3 client: %v", err)
 	}
@@ -120,7 +123,19 @@ func main() {
 	}
 
 	r.GET("/health", func(c *gin.Context) {
-		c.Status(http.StatusOK)
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	r.GET("/health/live", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	r.GET("/health/ready", func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		if err := database.PingContext(ctx); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not ready", "error": "database unavailable"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	})
 
 	protectedAPI := r.Group("/api/v1")
@@ -194,8 +209,27 @@ func main() {
 	protectedAPI.POST("/notifications/read-all", notificationHandler.MarkAllAsRead)
 
 	// Запуск сервера
-	log.Println("Starting Core Service on :8080...")
-	if err := r.Run(":8080"); err != nil {
-		log.Fatalf("failed to run server: %v", err)
+	srv := &http.Server{
+		Addr:              ":8080",
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		log.Println("Starting Core Service on :8080...")
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("failed to run server: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	log.Println("Shutting down Core Service...")
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer shutdownCancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("core service shutdown error: %v", err)
 	}
 }

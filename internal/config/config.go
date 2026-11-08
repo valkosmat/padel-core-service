@@ -10,9 +10,11 @@ import (
 
 type Config struct {
 	DatabaseDSN string
+	AutoMigrate bool
 	KafkaBroker string
 
 	PublicBaseURL string
+	VideoBucket   string
 
 	EmailMode    string
 	SMTPHost     string
@@ -49,9 +51,11 @@ func Load() *Config {
 
 	return &Config{
 		DatabaseDSN: dsn,
+		AutoMigrate: getEnvBool("DB_AUTO_MIGRATE", true),
 		KafkaBroker: getEnv("KAFKA_BROKER", "localhost:9092"),
 
 		PublicBaseURL: getEnv("PUBLIC_BASE_URL", "http://localhost:5173"),
+		VideoBucket:   getEnv("MINIO_BUCKET", "padel-video-bucket"),
 
 		EmailMode:    getEnv("EMAIL_MODE", "log"),
 		SMTPHost:     getEnv("SMTP_HOST", "smtp.gmail.com"),
