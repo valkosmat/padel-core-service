@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -18,7 +19,7 @@ func GenerateToken(userID int, role string) (string, error) {
 	// Секретный ключ ОБЯЗАТЕЛЬНО должен браться из переменных окружения
 	secretKey := os.Getenv("JWT_SECRET")
 	if secretKey == "" {
-		secretKey = "super-secret-dev-key" // Фолбэк только для локальной разработки
+		return "", fmt.Errorf("JWT_SECRET is not set")
 	}
 
 	// Токен будет жить 24 часа.

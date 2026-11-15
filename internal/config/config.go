@@ -12,6 +12,7 @@ type Config struct {
 	DatabaseDSN string
 	AutoMigrate bool
 	KafkaBroker string
+	KafkaTopic  string
 
 	PublicBaseURL string
 	VideoBucket   string
@@ -53,6 +54,7 @@ func Load() *Config {
 		DatabaseDSN: dsn,
 		AutoMigrate: getEnvBool("DB_AUTO_MIGRATE", true),
 		KafkaBroker: getEnv("KAFKA_BROKER", "localhost:9092"),
+		KafkaTopic:  getEnv("KAFKA_TOPIC", "video-processing"),
 
 		PublicBaseURL: getEnv("PUBLIC_BASE_URL", "http://localhost:5173"),
 		VideoBucket:   getEnv("MINIO_BUCKET", "padel-video-bucket"),

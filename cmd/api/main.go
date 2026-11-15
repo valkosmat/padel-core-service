@@ -24,6 +24,9 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if os.Getenv("JWT_SECRET") == "" {
+		log.Fatal("JWT_SECRET is required")
+	}
 
 	// Инициализируем БД и, при необходимости, накатываем миграции
 	database, err := db.InitDBWithOptions(cfg.DatabaseDSN, cfg.AutoMigrate)
@@ -37,9 +40,7 @@ func main() {
 		log.Fatalf("Failed to initialize S3 client: %v", err)
 	}
 
-	//kafkaBrokerURL := getEnv("KAFKA_BROKER", "kafka:9092") // Имя контейнера из docker-compose
-	kafkaTopic := "video-processing" // Название топика
-	producer := broker.NewKafkaProducer(cfg.KafkaBroker, kafkaTopic)
+	producer := broker.NewKafkaProducer(cfg.KafkaBroker, cfg.KafkaTopic)
 
 	videoRepo := repository.NewVideoRepository(database)
 	videoService := service.NewVideoService(videoRepo, s3Service, producer)
